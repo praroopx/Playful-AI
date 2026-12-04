@@ -1,0 +1,24 @@
+{
+  "name": "desktop-agent",
+  "type": "module",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run --filter @desktop-agent/desktop dev",
+    "build": "bun run --filter @desktop-agent/desktop build",
+    "start": "bun run --filter @desktop-agent/desktop start",
+    "lint": "bun run --filter @desktop-agent/desktop lint",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "~6.0.3"
+  },
+  "trustedDependencies": [
+    "electron"
+  ]
+}
