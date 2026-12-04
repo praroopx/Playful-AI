@@ -14,11 +14,10 @@ const next = Bun.spawn(["bunx", "next", "dev", "--port", "3000"], {
   stdout: "inherit",
   stderr: "inherit",
 });
-let electron: ReturnType<typeof Bun.spawn> | undefined;
+const children: ReturnType<typeof Bun.spawn>[] = [next];
 
 const shutdown = (code: number) => {
-  electron?.kill();
-  next.kill();
+  for (const child of children) child.kill();
   process.exit(code);
 };
 process.on("SIGINT", () => shutdown(0));
@@ -45,10 +44,11 @@ if (!(await waitForServer())) {
 
 await $`bun run build:electron`.cwd(appDir);
 
-electron = Bun.spawn(["bunx", "electron", "."], {
+const electron = Bun.spawn(["bunx", "electron", "."], {
   cwd: appDir,
   env: { ...process.env, ELECTRON_DEV: "1" },
   stdout: "inherit",
   stderr: "inherit",
 });
+children.push(electron);
 shutdown(await electron.exited);

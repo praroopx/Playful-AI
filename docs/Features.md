@@ -2,9 +2,9 @@
 
 > **Core objective:** Tell your computer **what** to do. The agent figures out **how** to do it.
 
-This file is the project checklist. Tick a box (`- [x]`) once that feature works end to end and has been checked in the real app.
+This file is the project checklist. Tick a box (`- [x]`) once that feature works end to end and has been checked in the real app. An unticked item marked *(partial: …)* has some groundwork in place but is not done.
 
-**Progress:** 3 / 62 done
+**Progress:** 7 / 62 done
 
 ---
 
@@ -15,10 +15,10 @@ The groundwork every other feature sits on. See [the foundation plan](superpower
 - [x] **Next.js renderer runs:** `bun run dev` serves the home page.
 - [x] **Bun monorepo:** workspaces, shared scripts, and TypeScript pinned to a version ESLint supports.
 - [x] **Shared IPC contract:** channel names and Zod schemas in `packages/shared`.
-- [ ] **Secure Electron shell:** sandboxed window, typed `window.api` bridge, `app://` protocol.
-- [ ] **Static export build:** `bun run build` and `bun run start` work without a server.
-- [ ] **Tailwind and ESLint:** styling works and `bun run lint` passes.
-- [ ] **Documentation:** README and `docs/architecture.md`.
+- [x] **Secure Electron shell:** sandboxed window, typed `window.api` bridge, `app://` protocol.
+- [x] **Static export build:** `bun run build` and `bun run start` work without a server.
+- [x] **Tailwind and ESLint:** styling works and `bun run lint` passes.
+- [x] **Documentation:** README, `docs/architecture.md` and `apps/desktop/DESIGN.md`.
 
 ## 1. Voice & Interaction
 
@@ -80,7 +80,7 @@ The guardrails that keep you in control.
 
 The window where you watch and steer the agent.
 
-- [ ] **Floating assistant:** a small always-available panel.
+- [ ] **Floating assistant:** an always-available presence the user can reach from any app. *(partial: the notch pill is always on screen, on every desktop Space, with eyes and a live status dot; it has no controls or panel yet.)*
 - [ ] **Active task monitoring:** live view of what is running now.
 - [ ] **Task history:** browse past tasks.
 - [ ] **Execution timeline:** step-by-step view of each task.
@@ -103,8 +103,8 @@ Which models the agent uses and how it keeps costs down.
 
 Where the agent runs.
 
-- [ ] **macOS support**
-- [ ] **Windows support**
+- [ ] **macOS support** *(partial: runs on macOS from source, in dev and production builds, verified on a notched MacBook; no packaged, signed or notarised app yet, and no external-display test.)*
+- [ ] **Windows support** *(not started: Windows code paths exist but have never run on Windows; known gaps are listed in `docs/architecture.md`, including no way to quit the app.)*
 - [ ] **Native OS integration:** menu bar / tray, notifications, launch at login.
 - [ ] **Offline capabilities:** core features work without internet.
 - [ ] **Cloud synchronization:** settings, memory and skills sync across devices.

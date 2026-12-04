@@ -1,9 +1,9 @@
-import { app, BrowserWindow, session } from "electron";
+import { app, BrowserWindow, screen, session } from "electron";
 import path from "node:path";
 import { registerIpcHandlers } from "./ipc";
 import { APP_SCHEME, handleAppProtocol, registerAppScheme } from "./protocol";
 import { getStartUrl, originOf } from "./security";
-import { createMainWindow, hardenSession } from "./window";
+import { createNotchWindow, hardenSession, placeNotchWindow } from "./window";
 
 registerAppScheme();
 app.enableSandbox();
@@ -14,20 +14,14 @@ if (!app.requestSingleInstanceLock()) {
   const startUrl = getStartUrl({ isPackaged: app.isPackaged, env: process.env });
   // Not __dirname: Bun's bundler bakes in the *source* folder at build time.
   const preloadPath = path.join(app.getAppPath(), "dist-electron", "preload.cjs");
-  let mainWindow: BrowserWindow | null = null;
+  let notchWindow: BrowserWindow | null = null;
 
   const openWindow = () => {
-    mainWindow = createMainWindow(startUrl, preloadPath);
-    mainWindow.on("closed", () => {
-      mainWindow = null;
+    notchWindow = createNotchWindow(startUrl, preloadPath);
+    notchWindow.on("closed", () => {
+      notchWindow = null;
     });
   };
-
-  app.on("second-instance", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  });
 
   void app.whenReady().then(() => {
     hardenSession(session.defaultSession);
@@ -37,7 +31,13 @@ if (!app.requestSingleInstanceLock()) {
     registerIpcHandlers(originOf(startUrl));
     openWindow();
 
-    // macOS: clicking the Dock icon with no windows open makes a new one.
+    // Keep the pill on the notch when displays are plugged in, removed or rescaled.
+    const reposition = () => notchWindow && placeNotchWindow(notchWindow);
+    screen.on("display-added", reposition);
+    screen.on("display-removed", reposition);
+    screen.on("display-metrics-changed", reposition);
+
+    // macOS: clicking the Dock icon with no window open brings the pill back.
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) openWindow();
     });

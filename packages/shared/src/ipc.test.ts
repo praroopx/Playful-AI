@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { AppInfoSchema, parseInput } from "./ipc";
+import { AppInfoSchema, IPC_CHANNELS, parseInput } from "./ipc";
 
 describe("parseInput", () => {
   const schema = z.object({ n: z.number() });
@@ -11,6 +11,13 @@ describe("parseInput", () => {
 
   test("throws an 'Invalid IPC input:' error when input does not match", () => {
     expect(() => parseInput(schema, { n: "x" })).toThrow(/^Invalid IPC input:/);
+  });
+});
+
+describe("IPC_CHANNELS", () => {
+  test("every channel name is unique", () => {
+    const names = Object.values(IPC_CHANNELS);
+    expect(new Set(names).size).toBe(names.length);
   });
 });
 

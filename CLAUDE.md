@@ -1,3 +1,10 @@
+## This project
+
+- **Playful AI** is an Electron 45 app whose renderer is a **Next.js 16 static export** served over `app://`. The generic "Frontend" section further down (`Bun.serve()`, HTML imports) does not apply to `apps/desktop`; Bun is still the only package manager and runner.
+- Read `README.md`, `docs/architecture.md` and `apps/desktop/DESIGN.md` before changing code. Product context lives in `apps/desktop/PRODUCT.md`; progress in `docs/Features.md`.
+- Version pins: TypeScript `~6.0`, ESLint `^9` (see the decisions log in `docs/architecture.md`).
+- Before calling work done: `bun test`, `bun run typecheck`, `bun run lint`, `bun run smoke`.
+
 Default to using Bun instead of Node.js.
 
 - Use `bun <file>` instead of `node <file>` or `ts-node <file>`

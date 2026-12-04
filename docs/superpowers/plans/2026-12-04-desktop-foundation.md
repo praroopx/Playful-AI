@@ -2,11 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status (2026-12-05):** Tasks 1-6 are done (Task 6 awaiting review). The task text below was corrected to match what was built; the "Execution rulings" at the end record each deviation and why.
+
 **Goal:** A Bun monorepo where `bun run dev` opens a secure Electron window showing the Next.js UI, and `bun run build && bun run start` runs the same UI from a static export, with lint, typecheck and tests passing.
 
 **Architecture:** Next.js is the renderer only, built with `output: 'export'` into `apps/desktop/out`. Electron's main process serves that folder over a custom `app://` protocol in production and loads `http://localhost:3000` in development. The renderer talks to main only through one typed `window.api` bridge in a sandboxed preload; channel names and Zod schemas live in `packages/shared`.
 
-**Tech Stack:** Bun 1.4.5, Next.js 16.5.0, React 19.3, Electron 45.6.1, TypeScript 6.0.3 (pinned, see constraints), Tailwind CSS 4.3.5 via `@tailwindcss/postcss`, ESLint 10 + `eslint-config-next` 16.5, Zod 4.6.
+**Tech Stack:** Bun 1.4.5, Next.js 16.5.0, React 19.3, Electron 45.6.1, TypeScript 6.0.3 (pinned, see constraints), Tailwind CSS 4.3.5 via `@tailwindcss/postcss`, ESLint 9.39 (pinned, see rulings) + `eslint-config-next` 16.5, Zod 4.6.
 
 **Spec:** the user's goal list in chat on 2026-12-04 (audit, monorepo, Next/TS/Tailwind/ESLint, secure Electron, docs, verify) plus the agreed changes: Next static export, only `packages/shared` now, no Zustand/packaging yet.
 
@@ -46,14 +48,14 @@ packages/shared/
   src/ipc.test.ts
 apps/desktop/
   package.json                   @desktop-agent/desktop, main: dist-electron/main.cjs
-  next.config.ts                 output export, trailingSlash, images.unoptimized, transpilePackages
+  next.config.ts                 output export, trailingSlash, images.unoptimized, agentRules/agentUpgrade/devIndicators off
   postcss.config.mjs             @tailwindcss/postcss
   eslint.config.mjs              next core-web-vitals + typescript
   (ignore rules live in the root .gitignore: .next, out, dist-electron, next-env.d.ts)
   app/globals.css                @import "tailwindcss"
   app/layout.tsx                 imports globals.css (modify)
-  app/page.tsx                   shows app info from window.api (modify)
-  app/global.d.ts                declares window.api: DesktopApi
+  app/page.tsx                   renders the notch pill (components/notch/*)
+  types/window.d.ts              declares window.api?: DesktopApi
   electron/main.ts               app lifecycle, window creation, dev vs prod URL
   electron/window.ts             secure BrowserWindow factory + navigation guards
   electron/protocol.ts           app:// scheme registration and handler
@@ -127,7 +129,7 @@ docs/Features.md                 feature checklist (exists); Task 6 ticks finish
   - `'/%2e%2e/%2e%2e/etc/passwd'` → `<root>/404.html`
 - [ ] **Step 2: Run** `bun test apps/desktop/electron` — Expected: FAIL.
 - [ ] **Step 3: Implement** `resolveAppPath`.
-- [ ] **Step 4: Run** `bun test apps/desktop/electron` — Expected: 6 pass.
+- [ ] **Step 4: Run** `bun test apps/desktop/electron` — Expected: 6 pass (10 after later additions: 3 safety cases and notFoundPath).
 - [ ] **Step 5: Checkpoint.**
 
 ### Task 4: Secure Electron shell (main, window, protocol, IPC, preload)
@@ -140,16 +142,16 @@ docs/Features.md                 feature checklist (exists); Task 6 ticks finish
 - Produces:
   - `registerAppScheme(): void` (call before `app.whenReady`; `protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])`)
   - `handleAppProtocol(outDir: string): void` (`protocol.handle('app', req => net.fetch(pathToFileURL(resolveAppPath(new URL(req.url).pathname, outDir)).toString()))`)
-  - `createMainWindow(url: string): BrowserWindow`
+  - `createNotchWindow(startUrl: string, preloadPath: string): BrowserWindow` (built in Task 5; originally `createMainWindow`)
   - `registerIpcHandlers(allowedOrigin: string): void`
   - Production URL `app://desktop/`; dev URL `http://localhost:3000` (dev chosen when `!app.isPackaged && process.env.ELECTRON_DEV === '1'`).
   - `window.api: DesktopApi` exposed via `contextBridge.exposeInMainWorld('api', …)`.
 
-- [ ] **Step 1: `window.ts`** — `createMainWindow` with the exact webPreferences from Global Constraints, 1200×800, `show: false` then show on `ready-to-show`; `webContents.setWindowOpenHandler(() => ({ action: 'deny' }))`; `will-navigate` → `preventDefault()` unless the target origin equals the loaded URL's origin. In production add a CSP via `session.webRequest.onHeadersReceived`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'` (dev skips CSP because Next HMR needs eval). Log `renderer loaded: <url>` on `did-finish-load`.
+- [ ] **Step 1: `window.ts`** — `createNotchWindow` with the exact webPreferences from Global Constraints: a frameless, transparent 260 × menu-bar-height pill at the top centre (`notchBounds`), shown with `showInactive()` on `ready-to-show` (Task 5 replaced the original 1200×800 window); `webContents.setWindowOpenHandler(() => ({ action: 'deny' }))`; `will-navigate` → `preventDefault()` unless the target origin equals the loaded URL's origin. In production every `app://` response carries `CONTENT_SECURITY_POLICY` from `security.ts`, set in `protocol.ts`; `script-src` needs `'unsafe-inline'` for the static export, never `'unsafe-eval'` (dev has no CSP because Next HMR needs eval). Log `renderer loaded: <url>` on `did-finish-load`.
 - [ ] **Step 2: `protocol.ts`** — the two functions above.
 - [ ] **Step 3: `ipc.ts`** — `ipcMain.handle(IPC_CHANNELS.getAppInfo, (event) => …)`: reject unless `new URL(event.senderFrame.url).origin === allowedOrigin`; return `AppInfoSchema.parse({ name: app.getName(), version: app.getVersion(), platform: process.platform, electron: process.versions.electron })`. Future handlers with input call `parseInput` first.
 - [ ] **Step 4: `preload.ts`** — expose `{ getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.getAppInfo) }` typed as `DesktopApi`. Nothing else (no raw `ipcRenderer`).
-- [ ] **Step 5: `main.ts`** — `app.enableSandbox()`, `registerAppScheme()`, single-instance lock, on ready: `handleAppProtocol(path.join(app.getAppPath(), 'out'))` (prod only), `registerIpcHandlers(origin)`, `createMainWindow(url)`; macOS `activate` re-creates window; `window-all-closed` quits except darwin.
+- [ ] **Step 5: `main.ts`** — `app.enableSandbox()`, `registerAppScheme()`, single-instance lock, on ready: `handleAppProtocol(path.join(app.getAppPath(), 'out'))` (prod only), `registerIpcHandlers(origin)`, `createNotchWindow(startUrl, preloadPath)`; reposition on display changes; macOS `activate` re-creates the window; `window-all-closed` quits except darwin.
 - [ ] **Step 6: `scripts/dev.ts`** — `Bun.spawn` `next dev`; poll `fetch('http://localhost:3000')` every 300 ms up to 60 s; run `bun run build:electron`; spawn `electron .` with `ELECTRON_DEV=1`; when Electron exits, kill Next. Inherit stdio.
 - [ ] **Step 7: Verify build** — Run: `bun run build:electron`. Expected: `dist-electron/main.cjs` and `dist-electron/preload.cjs` exist.
 - [ ] **Step 8: Checkpoint.**
@@ -157,24 +159,23 @@ docs/Features.md                 feature checklist (exists); Task 6 ticks finish
 ### Task 5: Next.js renderer — static export, Tailwind, ESLint, bridge on screen
 
 **Files:**
-- Create: `apps/desktop/next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `app/globals.css`, `app/global.d.ts`
+- Create: `apps/desktop/next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `app/globals.css`, `types/window.d.ts`
 - Modify: `apps/desktop/app/layout.tsx`, `apps/desktop/app/page.tsx`, `apps/desktop/tsconfig.json` (exclude `dist-electron`, `out`)
 
 **Interfaces:**
 - Consumes: `DesktopApi`, `AppInfo` (Task 2); `window.api` (Task 4).
 
-- [ ] **Step 1: `next.config.ts`** — `{ output: 'export', trailingSlash: true, images: { unoptimized: true }, transpilePackages: ['@desktop-agent/shared'] }`.
+- [ ] **Step 1: `next.config.ts`** — `{ output: 'export', trailingSlash: true, images: { unoptimized: true }, agentRules: false, experimental: { agentUpgrade: false }, devIndicators: false }` (`transpilePackages` dropped: the renderer imports only types).
 - [ ] **Step 2: Tailwind** — `postcss.config.mjs` with `{ plugins: { '@tailwindcss/postcss': {} } }`; `globals.css` = `@import "tailwindcss";`; import it in `layout.tsx`.
 - [ ] **Step 3: ESLint** — `eslint.config.mjs` exactly the `nextVitals + nextTs` example from `node_modules/next/dist/docs/app/api-reference/config/eslint.md`, with `dist-electron/**` added to `globalIgnores`.
-- [ ] **Step 4: `page.tsx`** — `'use client'`; on mount call `window.api?.getAppInfo()`; show name, version, platform, Electron version with Tailwind classes; when `window.api` is undefined (plain browser) show "Not running inside Electron".
+- [ ] **Step 4: `page.tsx`** — renders the notch pill (`components/notch`): eyes in the left ear, a status dot in the right ear driven by `window.api?.getAppInfo()` through `getDesktopApi` and `loadAppInfo`; outside Electron the dot is grey ("Desktop app only"). Design pinned by the user; see `apps/desktop/DESIGN.md`.
 - [ ] **Step 5: Verify** — Run in order, each must pass:
   - `bun run lint` → 0 problems
   - `bun run typecheck` and `cd apps/desktop && bunx tsc --noEmit` → no errors
   - `bun run build` → `apps/desktop/out/index.html` and `out/404.html` exist
 - [ ] **Step 6: Run both modes** —
-  - `bun run dev` → window opens, page shows platform `darwin`; terminal shows `renderer loaded: http://localhost:3000/`
-  - `bun run start` → window opens, terminal shows `renderer loaded: app://desktop/`, same info shown
-  - In DevTools console of the prod window: `window.open('https://example.com')` returns `null`; `typeof require` is `'undefined'`
+  - `bun run dev` → the pill appears on the notch with a green dot; terminal shows `renderer loaded: http://localhost:3000/`
+  - `bun run smoke` → builds, launches the production app over `app://desktop/` and passes all 17 checks (window.open, require, eval, CSP, 404s and the rest)
 - [ ] **Step 7: Checkpoint.**
 
 ### Task 6: Documentation
@@ -208,6 +209,19 @@ Zustand, electron-builder packaging and code signing, auto-update, the agent-cor
 - **Task 4:** CSP is set on each `app://` response in `protocol.ts`, not via `session.webRequest`; `script-src` includes `'unsafe-inline'` because Next's static export boots from inline scripts. Session denies all permissions; `<webview>` and `will-redirect` to other origins are blocked.
 - **Task 4:** `IPC_CHANNELS` moved to `packages/shared/src/channels.ts` (exported as `@desktop-agent/shared/channels`, re-exported from the main entry) so the sandboxed preload doesn't bundle zod: preload went from 158 KB to 317 bytes.
 - **Task 4 bug found in live check:** `window.api` was undefined because Bun's bundler replaces `__dirname` with the *source* folder at build time. Preload path now comes from `app.getAppPath()` + `dist-electron/preload.cjs`; build check: `grep -c /Users/ dist-electron/*.cjs` must be 0.
-- **Task 4:** added `"version": "0.1.0"` and `"productName": "Desktop Agent"` to `apps/desktop/package.json`; without a version `app.getVersion()` returned Electron's own version.
+- **Task 4:** added `"version": "0.1.0"` and `"productName": "Desktop Agent"` (renamed to "Playful AI" in Task 5) to `apps/desktop/package.json`; without a version `app.getVersion()` returned Electron's own version.
 - **Task 4:** `createMainWindow(startUrl, preloadPath)` takes the preload path as a second argument.
 - **Task 5 must add `agentRules: false` to `next.config.ts`:** `next dev` regenerates `apps/desktop/AGENTS.md` on every start (removed again after Task 4's dev run).
+- **Task 5:** ESLint pinned to `^9.39.5`: `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and `eslint-plugin-jsx-a11y` 6.10 only support ESLint ≤ 9.
+- **Task 5:** `next.config.ts` sets both `agentRules: false` and `experimental.agentUpgrade: false` (each writes its own AGENTS.md block), plus `devIndicators: false` (the dev badge would sit inside the pill). Verified: `next dev` no longer creates AGENTS.md.
+- **Task 5:** `transpilePackages` skipped: the renderer imports only types from `@desktop-agent/shared`.
+- **Task 5 (user direction):** the renderer is a notch pill, not a window: eyes in the left ear, a status dot in the right ear, hidden over full-screen apps, Dock icon kept. A hover/click expanding panel was built, then removed at the user's request ("Remove all this"); its IPC channel, state machine and tests were deleted with it.
+- **Task 5:** production 404s: `notFoundPath()` shared by `resolveAppPath` and `protocol.ts`; traversal and unknown routes now return Next's 404.html with status 404 (was plain text, or 404.html with 200).
+- **Task 5 finding:** DevTools `Runtime.evaluate` lifts the CSP eval block by default (`allowUnsafeEvalBlockedByCSP: true`); the smoke test sets it to false. With that, `eval` throws `EvalError` on app://, so the CSP works as written and no extra flag is needed.
+- **Task 5:** `bun run smoke` (root and desktop) builds, launches the production app with a throwaway `--user-data-dir` and a local debug port, and runs 17 checks.
+- **Task 5, not done:** Impeccable finish reviewer and DESIGN.md (user asked to prioritise functionality over design rounds); the dot shows status by colour only (P2).
+- **Task 6:** `.claude/launch.json` (npm on :3000, created 2026-12-05 01:49) and `.env.example` (`GROQ_API_KEY=`, created 2026-12-04 22:57) were inspected and **kept**: nothing references them and neither holds a secret, but no session transcript shows who created them or whether they are intentionally used, so deleting them is left to the user.
+- **Task 6:** `apps/desktop/DESIGN.md` and `apps/desktop/.impeccable/design.json` were written by Impeccable's documenter from the shipped code (north star "The notch, alive"), then two wording errors were corrected in both.
+- **Task 6:** `resolveAppPath` and `notFoundPath` take an optional path implementation (default `node:path`) so the containment rules are unit-tested with `path.win32` on any OS. No Windows runtime behaviour changed.
+- **Task 6:** reduced motion now also disables the eye transitions; the unused `--color-ink-soft` token was removed after confirming no references; the ear-width comment was corrected to about 37px.
+- **Task 6:** the root `CLAUDE.md` got a short "This project" section at the top; its existing Bun guidance is unchanged.

@@ -1,0 +1,130 @@
+/*
+ * The window is exactly the pill: 260 wide, as tall as the menu bar. Its outline is the notch's own
+ * (lib/notch-path.ts), drawn as an SVG. The notch hardware covers roughly the middle 185px, so each
+ * ear is about 37px wide ((260 - 185) / 2): eyes centred 22px from the left edge, the dot 22px
+ * from the right, clear of the camera housing.
+ */
+.pill {
+  --ear-centre: 22px;
+  position: fixed;
+  inset: 0;
+}
+
+.shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--color-island);
+}
+
+.eyes {
+  position: absolute;
+  top: 50%;
+  left: var(--ear-centre);
+  display: flex;
+  gap: 4px;
+  /* moving between two places on screen: ease-in-out */
+  transform: translate(-50%, -50%) translateX(calc(var(--glance, 0) * 2px));
+  transition: transform 340ms var(--ease-in-out);
+}
+
+.eye {
+  width: 6px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--color-ink);
+  transform: scaleY(var(--lid, 1));
+  /* the lid opens softly */
+  transition: transform 160ms var(--ease-out);
+}
+.blinking .eye {
+  --lid: 0.1;
+  /* and shuts fast */
+  transition-duration: 70ms;
+}
+
+.dot {
+  position: absolute;
+  top: 50%;
+  right: var(--ear-centre);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(50%, -50%);
+}
+.live {
+  background: var(--color-live);
+}
+.idle {
+  background: var(--color-ink-faint);
+}
+.fault {
+  background: var(--color-fault);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Launch: the pill grows sideways out of the notch, then the eyes and dot arrive. */
+  .shape {
+    animation: emerge 560ms var(--ease-expo) 120ms backwards;
+  }
+  .eyes {
+    animation: fade-in 260ms ease 420ms backwards;
+  }
+
+  /* A status change: the dot scales in and sends out one soft ring. Remounted per status, so it runs once. */
+  .dot {
+    animation: dot-in 420ms var(--ease-expo) 480ms backwards;
+  }
+  .dot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: inherit;
+    opacity: 0;
+    animation: ring 900ms var(--ease-out) 560ms;
+  }
+}
+
+@keyframes emerge {
+  from {
+    clip-path: inset(0 calc(50% - 92px));
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dot-in {
+  from {
+    opacity: 0;
+    transform: translate(50%, -50%) scale(0.3);
+  }
+}
+
+@keyframes ring {
+  from {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+
+/* Reduced motion: no travel at all. The idle loop is already off (use-idle-life), and these make
+   sure a glance or blink can never animate either; the keyframes above only run on no-preference. */
+@media (prefers-reduced-motion: reduce) {
+  .eyes,
+  .eye {
+    transition: none;
+  }
+}

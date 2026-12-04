@@ -1,0 +1,57 @@
+import { describe, expect, test } from "bun:test";
+import { PILL_WIDTH, hasNotch, notchBounds, type DisplayInfo } from "./notch-layout";
+
+// Measured on the user's 14-inch MacBook (see the Task 5 notch spike).
+const notchedMac: DisplayInfo = {
+  bounds: { x: 0, y: 0, width: 1470, height: 956 },
+  workArea: { x: 0, y: 33, width: 1470, height: 858 },
+  internal: true,
+};
+const externalMonitor: DisplayInfo = {
+  bounds: { x: 1470, y: 0, width: 2560, height: 1440 },
+  workArea: { x: 1470, y: 25, width: 2560, height: 1415 },
+  internal: false,
+};
+const windowsLaptop: DisplayInfo = {
+  bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+  workArea: { x: 0, y: 0, width: 1920, height: 1032 },
+  internal: true,
+};
+
+describe("hasNotch", () => {
+  test("a built-in Mac display with a tall menu bar has a notch", () => {
+    expect(hasNotch(notchedMac, "darwin")).toBe(true);
+  });
+
+  test("an external display has no notch", () => {
+    expect(hasNotch(externalMonitor, "darwin")).toBe(false);
+  });
+
+  test("Windows never has a notch", () => {
+    expect(hasNotch({ ...windowsLaptop, workArea: { ...windowsLaptop.workArea, y: 40 } }, "win32")).toBe(false);
+  });
+});
+
+describe("notchBounds", () => {
+  test("the pill is centred on the notch and exactly as tall as the menu bar", () => {
+    expect(notchBounds(notchedMac, "darwin")).toEqual({
+      x: Math.round((1470 - PILL_WIDTH) / 2),
+      y: 0,
+      width: PILL_WIDTH,
+      height: 33,
+    });
+  });
+
+  test("on a display without a notch the pill is 32px tall at the top centre", () => {
+    expect(notchBounds(windowsLaptop, "win32")).toEqual({
+      x: Math.round((1920 - PILL_WIDTH) / 2),
+      y: 0,
+      width: PILL_WIDTH,
+      height: 32,
+    });
+  });
+
+  test("a display to the right of the main one centres within its own bounds", () => {
+    expect(notchBounds(externalMonitor, "darwin").x).toBe(1470 + Math.round((2560 - PILL_WIDTH) / 2));
+  });
+});

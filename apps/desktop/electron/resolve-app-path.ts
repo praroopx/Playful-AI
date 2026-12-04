@@ -1,13 +1,21 @@
-import path from "node:path";
+import nodePath from "node:path";
+
+/** The path functions the resolver uses; tests pass `path.win32` to check Windows rules on any OS. */
+type PathApi = Pick<typeof nodePath, "resolve" | "join" | "relative" | "extname" | "isAbsolute" | "sep">;
+
+/** Next's exported 404 page; the protocol handler serves it with status 404. */
+export function notFoundPath(rootDir: string, path: PathApi = nodePath): string {
+  return path.join(path.resolve(rootDir), "404.html");
+}
 
 /**
  * Maps an `app://` URL pathname to a file inside `rootDir` (the Next static export).
  * Pure: no disk access, so it is safe to unit test. Anything that would land outside
- * `rootDir` (traversal, bad encoding, null bytes) resolves to `rootDir/404.html`.
+ * `rootDir` (traversal, bad encoding, null bytes, a drive letter) resolves to `rootDir/404.html`.
  */
-export function resolveAppPath(urlPathname: string, rootDir: string): string {
+export function resolveAppPath(urlPathname: string, rootDir: string, path: PathApi = nodePath): string {
   const root = path.resolve(rootDir);
-  const notFound = path.join(root, "404.html");
+  const notFound = notFoundPath(root, path);
 
   let decoded: string;
   try {
