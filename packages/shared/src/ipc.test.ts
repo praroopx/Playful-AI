@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { AppInfoSchema, IPC_CHANNELS, parseInput } from "./ipc";
+import { AppInfoSchema, IPC_CHANNELS, NotchOpenSchema, VoiceShortcutSchema, parseInput } from "./ipc";
 
 describe("parseInput", () => {
   const schema = z.object({ n: z.number() });
@@ -11,6 +11,20 @@ describe("parseInput", () => {
 
   test("throws an 'Invalid IPC input:' error when input does not match", () => {
     expect(() => parseInput(schema, { n: "x" })).toThrow(/^Invalid IPC input:/);
+  });
+});
+
+describe("NotchOpenSchema", () => {
+  test("accepts only open or closed, so the renderer cannot ask for arbitrary window sizes", () => {
+    expect(parseInput(NotchOpenSchema, true)).toBe(true);
+    expect(() => parseInput(NotchOpenSchema, { width: 9999 })).toThrow(/^Invalid IPC input:/);
+  });
+});
+
+describe("VoiceShortcutSchema", () => {
+  test("describes the shortcut and whether the OS let us register it", () => {
+    expect(VoiceShortcutSchema.safeParse({ accelerator: "Alt+Space", registered: true }).success).toBe(true);
+    expect(VoiceShortcutSchema.safeParse({ accelerator: "Alt+Space" }).success).toBe(false);
   });
 });
 

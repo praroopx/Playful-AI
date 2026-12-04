@@ -11,21 +11,23 @@ export const ARC = 0.5523;
 
 const n = (value: number) => +value.toFixed(2);
 
-export function notchPath(width: number, height: number): string {
+/** `x` shifts the outline right, so the closed pill can be drawn centred inside the wider open window. */
+export function notchPath(width: number, height: number, x = 0): string {
   const t = TOP_FLARE;
   const b = Math.min(BOTTOM_RADIUS, height - t); // a short pill never curves past its flare
   const k = b * ARC;
   const w = width;
   const h = height;
+  const X = (v: number) => n(x + v);
   return [
-    "M0 0",
-    `Q${t} 0 ${t} ${t}`, // left: the screen's rounded corner meeting the notch
-    `L${t} ${h - b}`,
-    `C${t} ${n(h - b + k)} ${n(t + b - k)} ${h} ${t + b} ${h}`, // bottom-left corner
-    `L${w - t - b} ${h}`,
-    `C${n(w - t - b + k)} ${h} ${w - t} ${n(h - b + k)} ${w - t} ${h - b}`, // bottom-right corner
-    `L${w - t} ${t}`,
-    `Q${w - t} 0 ${w} 0`, // right: the screen's rounded corner meeting the notch
+    `M${X(0)} 0`,
+    `Q${X(t)} 0 ${X(t)} ${t}`, // left: the screen's rounded corner meeting the notch
+    `L${X(t)} ${h - b}`,
+    `C${X(t)} ${n(h - b + k)} ${X(t + b - k)} ${h} ${X(t + b)} ${h}`, // bottom-left corner
+    `L${X(w - t - b)} ${h}`,
+    `C${X(w - t - b + k)} ${h} ${X(w - t)} ${n(h - b + k)} ${X(w - t)} ${h - b}`, // bottom-right corner
+    `L${X(w - t)} ${t}`,
+    `Q${X(w - t)} 0 ${X(w)} 0`, // right: the screen's rounded corner meeting the notch
     "Z",
   ].join(" ");
 }

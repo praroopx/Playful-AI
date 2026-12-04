@@ -1,5 +1,5 @@
 import { BrowserWindow, screen, type Session } from "electron";
-import { notchBounds } from "./notch-layout";
+import { notchBounds, type NotchMode } from "./notch-layout";
 import { isAllowedOrigin, originOf } from "./security";
 
 /** Deny every permission (camera, mic, notifications, …) until a feature opts in on purpose. */
@@ -33,6 +33,9 @@ export function createNotchWindow(startUrl: string, preloadPath: string): Browse
     transparent: true,
     backgroundColor: "#00000000",
     hasShadow: false,
+    // macOS rounds frameless window corners by default, which clipped the notch's concave top
+    // flares into convex corners (seen in a window-server capture). The SVG draws every corner.
+    roundedCorners: false,
     resizable: false,
     movable: false,
     minimizable: false,
@@ -60,7 +63,7 @@ export function createNotchWindow(startUrl: string, preloadPath: string): Browse
   return window;
 }
 
-/** Keeps the pill on the primary display's notch (displays plugged in, removed or rescaled). */
-export function placeNotchWindow(window: BrowserWindow): void {
-  window.setBounds(notchBounds(screen.getPrimaryDisplay(), process.platform));
+/** Sizes and places the window for the closed pill or the open panel on the primary display. */
+export function placeNotchWindow(window: BrowserWindow, mode: NotchMode = "closed"): void {
+  window.setBounds(notchBounds(screen.getPrimaryDisplay(), process.platform, mode));
 }

@@ -4,7 +4,7 @@
 
 This file is the project checklist. Tick a box (`- [x]`) once that feature works end to end and has been checked in the real app. An unticked item marked *(partial: …)* has some groundwork in place but is not done.
 
-**Progress:** 7 / 62 done
+**Progress:** 8 / 62 done
 
 ---
 
@@ -24,7 +24,7 @@ The groundwork every other feature sits on. See [the foundation plan](superpower
 
 How you talk to the agent and how it answers.
 
-- [ ] **Global keyboard shortcut:** opens the assistant from any app.
+- [x] **Global keyboard shortcut:** opens the assistant from any app. *(Option + Space on macOS, verified with a real keystroke; not changeable yet, and untested on Windows, where Alt + Space clashes with the system window menu.)*
 - [ ] **Push-to-talk voice commands:** hold a key to speak, release to send.
 - [ ] **Speech-to-text:** turns your voice into a text command.
 - [ ] **Text-to-speech responses:** the agent reads its answers aloud.
@@ -80,7 +80,7 @@ The guardrails that keep you in control.
 
 The window where you watch and steer the agent.
 
-- [ ] **Floating assistant:** an always-available presence the user can reach from any app. *(partial: the notch pill is always on screen, on every desktop Space, with eyes and a live status dot; it has no controls or panel yet.)*
+- [ ] **Floating assistant:** an always-available presence the user can reach from any app. *(partial: the notch pill is always on screen on every desktop Space and opens into a short panel on hover or Option + Space, with a task box; it cannot carry out tasks yet.)*
 - [ ] **Active task monitoring:** live view of what is running now.
 - [ ] **Task history:** browse past tasks.
 - [ ] **Execution timeline:** step-by-step view of each task.

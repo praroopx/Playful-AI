@@ -37,3 +37,16 @@ describe("notchPath", () => {
     expect(notchPath(260, 12)).toContain("12 12");
   });
 });
+
+describe("notchPath offset", () => {
+  test("an x offset shifts the whole outline, so the closed pill can sit centred in the open window", () => {
+    const shifted = notchPath(260, 33, 70);
+    expect(shifted.startsWith("M70 0")).toBe(true);
+    expect(shifted).toContain("Q324 0 330 0");
+  });
+
+  test("closed and open outlines use the same commands, so CSS can morph one into the other", () => {
+    const commands = (d: string) => d.replace(/[-\d.\s]+/g, "");
+    expect(commands(notchPath(260, 33, 70))).toBe(commands(notchPath(400, 156)));
+  });
+});

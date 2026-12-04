@@ -1,11 +1,11 @@
 /*
- * The window is exactly the pill: 260 wide, as tall as the menu bar. Its outline is the notch's own
- * (lib/notch-path.ts), drawn as an SVG. The notch hardware covers roughly the middle 185px, so each
- * ear is about 37px wide ((260 - 185) / 2): eyes centred 22px from the left edge, the dot 22px
- * from the right, clear of the camera housing.
+ * Closed, the window is exactly the pill: 260 wide, as tall as the menu bar. Open, it is 400 x 156
+ * and the notch outline morphs into the panel (one SVG path, lib/notch-path.ts, animated with CSS `d`).
+ * The notch hardware is 179pt wide (measured with AppKit on a MacBook Air), so each closed ear is
+ * about 40pt: eyes centred 22px from the left edge, the dot 22px from the right. Open, nothing sits
+ * in the top 32px of the middle 179pt, where the camera housing is.
  */
-.pill {
-  --ear-centre: 22px;
+.stage {
   position: fixed;
   inset: 0;
 }
@@ -17,18 +17,31 @@
   height: 100%;
   fill: var(--color-island);
 }
+.shape path {
+  transition: d 300ms var(--ease-out);
+}
+.open .shape path {
+  transition: d 420ms var(--ease-expo);
+}
 
+/* Eyes: placed by --ex/--ey/--es (centre and scale), so they travel from the ear into the panel. */
 .eyes {
   position: absolute;
-  top: 50%;
-  left: var(--ear-centre);
+  top: 0;
+  left: 0;
+  transform: translate(calc(var(--ex) - 50%), calc(var(--ey) - 50%)) scale(var(--es, 1));
+  transition: transform 300ms var(--ease-out);
+}
+.open .eyes {
+  transition: transform 460ms var(--ease-expo);
+}
+.look {
   display: flex;
   gap: 4px;
   /* moving between two places on screen: ease-in-out */
-  transform: translate(-50%, -50%) translateX(calc(var(--glance, 0) * 2px));
+  transform: translateX(calc(var(--glance, 0) * 2px));
   transition: transform 340ms var(--ease-in-out);
 }
-
 .eye {
   width: 6px;
   height: 10px;
@@ -46,12 +59,16 @@
 
 .dot {
   position: absolute;
-  top: 50%;
-  right: var(--ear-centre);
+  top: var(--dy);
+  left: var(--dx);
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  transform: translate(50%, -50%);
+  transform: translate(-50%, -50%);
+  transition: opacity 160ms ease;
+}
+.open .dot {
+  opacity: 0;
 }
 .live {
   background: var(--color-live);
@@ -63,12 +80,101 @@
   background: var(--color-fault);
 }
 
+/* The open panel's content: arrives after the outline has started to grow, leaves first. */
+.panel {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.open .panel {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 260ms ease 140ms;
+}
+
+.greeting {
+  position: absolute;
+  top: 46px;
+  left: 62px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+}
+
+.chip {
+  position: absolute;
+  top: 46px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.chip svg {
+  width: 12px;
+  height: 12px;
+  stroke: var(--color-ink-faint);
+}
+
+.task {
+  position: absolute;
+  top: 82px;
+  right: 20px;
+  left: 20px;
+  margin: 0;
+}
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  caret-color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  user-select: text;
+}
+.input::placeholder {
+  color: var(--color-ink-muted);
+}
+.input:focus-visible {
+  box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24);
+}
+
+.hint {
+  position: absolute;
+  top: 126px;
+  right: 20px;
+  left: 20px;
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.reply {
+  color: var(--color-ink);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /* Launch: the pill grows sideways out of the notch, then the eyes and dot arrive. */
   .shape {
     animation: emerge 560ms var(--ease-expo) 120ms backwards;
   }
-  .eyes {
+  .look {
     animation: fade-in 260ms ease 420ms backwards;
   }
 
@@ -105,7 +211,7 @@
 @keyframes dot-in {
   from {
     opacity: 0;
-    transform: translate(50%, -50%) scale(0.3);
+    transform: translate(-50%, -50%) scale(0.3);
   }
 }
 
@@ -120,10 +226,11 @@
   }
 }
 
-/* Reduced motion: no travel at all. The idle loop is already off (use-idle-life), and these make
-   sure a glance or blink can never animate either; the keyframes above only run on no-preference. */
+/* Reduced motion: nothing travels or morphs; the panel only fades. The idle loop is off too (use-idle-life). */
 @media (prefers-reduced-motion: reduce) {
+  .shape path,
   .eyes,
+  .look,
   .eye {
     transition: none;
   }

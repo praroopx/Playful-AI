@@ -1,30 +1,221 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-05T00:00:00Z",
+  "generatedAt": "2026-12-04T21:44:47Z",
   "title": "Design System: Playful AI",
   "extensions": {
     "colorMeta": {
-      "hardware-black": { "role": "neutral", "displayName": "Hardware Black", "canonical": "#000000", "tonalRamp": ["#000000", "#0e0e0e", "#1c1c1c", "#2e2e2e", "#474747", "#6b6b6b", "#9a9a9a", "#d4d4d4"] },
-      "eye-white": { "role": "neutral", "displayName": "Eye White", "canonical": "#f5f5f3", "tonalRamp": ["#262624", "#3d3d3a", "#5a5a56", "#7c7c77", "#a1a19c", "#c5c5c1", "#e2e2df", "#f5f5f3"] },
-      "dim-ink": { "role": "neutral", "displayName": "Dim Ink", "canonical": "rgb(245 245 243 / 0.42)", "tonalRamp": ["rgb(245 245 243 / 0.06)", "rgb(245 245 243 / 0.12)", "rgb(245 245 243 / 0.2)", "rgb(245 245 243 / 0.3)", "rgb(245 245 243 / 0.42)", "rgb(245 245 243 / 0.56)", "rgb(245 245 243 / 0.72)", "rgb(245 245 243 / 0.88)"] },
-      "live-green": { "role": "primary", "displayName": "Live Green", "canonical": "#32d74b", "tonalRamp": ["#0b3512", "#11521c", "#197327", "#229634", "#2bb840", "#32d74b", "#7fe58e", "#c9f4cf"] },
-      "fault-coral": { "role": "secondary", "displayName": "Fault Coral", "canonical": "#ff6b5e", "tonalRamp": ["#3d1310", "#5e1c17", "#85281f", "#b0372b", "#d94d3f", "#ff6b5e", "#ff9f96", "#ffd5d1"] }
+      "hardware-black": {
+        "role": "neutral",
+        "displayName": "Hardware Black",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#000000",
+          "#0e0e0e",
+          "#1c1c1c",
+          "#2e2e2e",
+          "#474747",
+          "#6b6b6b",
+          "#9a9a9a",
+          "#d4d4d4"
+        ]
+      },
+      "raised-black": {
+        "role": "neutral",
+        "displayName": "Raised Black",
+        "canonical": "#1c1c1e",
+        "tonalRamp": [
+          "#000000",
+          "#0e0e0f",
+          "#1c1c1e",
+          "#2c2c2e",
+          "#48484a",
+          "#6e6e72",
+          "#a0a0a5",
+          "#d6d6da"
+        ]
+      },
+      "eye-white": {
+        "role": "neutral",
+        "displayName": "Eye White",
+        "canonical": "#f5f5f3",
+        "tonalRamp": [
+          "#262624",
+          "#3d3d3a",
+          "#5a5a56",
+          "#7c7c77",
+          "#a1a19c",
+          "#c5c5c1",
+          "#e2e2df",
+          "#f5f5f3"
+        ]
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "rgb(245 245 243 / 0.6)",
+        "tonalRamp": [
+          "rgb(245 245 243 / 0.06)",
+          "rgb(245 245 243 / 0.12)",
+          "rgb(245 245 243 / 0.2)",
+          "rgb(245 245 243 / 0.3)",
+          "rgb(245 245 243 / 0.42)",
+          "rgb(245 245 243 / 0.6)",
+          "rgb(245 245 243 / 0.72)",
+          "rgb(245 245 243 / 0.88)"
+        ]
+      },
+      "dim-ink": {
+        "role": "neutral",
+        "displayName": "Dim Ink",
+        "canonical": "rgb(245 245 243 / 0.42)",
+        "tonalRamp": [
+          "rgb(245 245 243 / 0.06)",
+          "rgb(245 245 243 / 0.12)",
+          "rgb(245 245 243 / 0.2)",
+          "rgb(245 245 243 / 0.3)",
+          "rgb(245 245 243 / 0.42)",
+          "rgb(245 245 243 / 0.56)",
+          "rgb(245 245 243 / 0.72)",
+          "rgb(245 245 243 / 0.88)"
+        ]
+      },
+      "live-green": {
+        "role": "primary",
+        "displayName": "Live Green",
+        "canonical": "#32d74b",
+        "tonalRamp": [
+          "#0b3512",
+          "#11521c",
+          "#197327",
+          "#229634",
+          "#2bb840",
+          "#32d74b",
+          "#7fe58e",
+          "#c9f4cf"
+        ]
+      },
+      "fault-coral": {
+        "role": "secondary",
+        "displayName": "Fault Coral",
+        "canonical": "#ff6b5e",
+        "tonalRamp": [
+          "#3d1310",
+          "#5e1c17",
+          "#85281f",
+          "#b0372b",
+          "#d94d3f",
+          "#ff6b5e",
+          "#ff9f96",
+          "#ffd5d1"
+        ]
+      }
     },
     "typographyMeta": {
-      "body": { "displayName": "System", "purpose": "Screen-reader status line only; no visible text renders on the island." }
+      "title": {
+        "displayName": "Title",
+        "purpose": "The greeting \"Hi, I’m Playful.\" in the open panel; once per panel."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Text typed in the task box and its placeholder."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "The shortcut chip (\"⌥ Space\")."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "The one hint line under the task box, and the honest reply after a task is asked."
+      }
     },
-    "shadows": [],
+    "shadows": [
+      {
+        "name": "field-focus",
+        "value": "inset 0 0 0 1px rgb(245 245 243 / 0.24)",
+        "purpose": "The task box's focus ring; the only line drawn anywhere. Not a shadow on the island."
+      }
+    ],
     "motion": [
-      { "name": "ease-out", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Settling: lid opening, the dot's ring." },
-      { "name": "ease-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Arrivals: the island emerging, the dot scaling in." },
-      { "name": "ease-in-out", "value": "cubic-bezier(0.76, 0, 0.24, 1)", "purpose": "Moving between two places: the eyes' glance." },
-      { "name": "emerge", "value": "560ms ease-expo 120ms; clip-path inset(0 calc(50% - 92px)) to inset(0)", "purpose": "Launch: the island grows sideways out of the notch." },
-      { "name": "eyes-in", "value": "260ms ease 420ms; opacity 0 to 1", "purpose": "Launch: the eyes appear after the island." },
-      { "name": "dot-in", "value": "420ms ease-expo 480ms; scale 0.3 to 1 with fade", "purpose": "Dot arrival at launch and on each status change." },
-      { "name": "ring", "value": "900ms ease-out 560ms; scale 1 to 2.8, opacity 0.5 to 0", "purpose": "One soft ring per dot arrival; never loops." },
-      { "name": "glance", "value": "340ms ease-in-out; translateX +/-2px, held 0.9-1.4s, every 8-14s (first after 3-5s)", "purpose": "Idle life: the eyes look aside." },
-      { "name": "blink", "value": "shut 70ms to scaleY(0.1), open 160ms ease-out; every 4-7s (first after 1.5-3s)", "purpose": "Idle life: the eyes blink." },
-      { "name": "reduced-motion", "value": "prefers-reduced-motion: reduce", "purpose": "No keyframes, no eye transitions, idle loop off. Idle life also pauses while document.hidden." }
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Settling and closing: lid opening, the dot's ring, the panel morphing shut, the eyes returning."
+      },
+      {
+        "name": "ease-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Arrivals and opening: the island emerging, the dot scaling in, the panel morphing open, the eyes travelling in."
+      },
+      {
+        "name": "ease-in-out",
+        "value": "cubic-bezier(0.76, 0, 0.24, 1)",
+        "purpose": "Moving between two places: the eyes' glance."
+      },
+      {
+        "name": "emerge",
+        "value": "560ms ease-expo 120ms; clip-path inset(0 calc(50% - 92px)) to inset(0)",
+        "purpose": "Launch: the island grows sideways out of the notch."
+      },
+      {
+        "name": "eyes-in",
+        "value": "260ms ease 420ms; opacity 0 to 1",
+        "purpose": "Launch: the eyes appear after the island."
+      },
+      {
+        "name": "dot-in",
+        "value": "420ms ease-expo 480ms; scale 0.3 to 1 with fade",
+        "purpose": "Dot arrival at launch and on each status change."
+      },
+      {
+        "name": "ring",
+        "value": "900ms ease-out 560ms; scale 1 to 2.8, opacity 0.5 to 0",
+        "purpose": "One soft ring per dot arrival; never loops."
+      },
+      {
+        "name": "glance",
+        "value": "340ms ease-in-out; translateX +/-2px, held 0.9-1.4s, every 8-14s (first after 3-5s)",
+        "purpose": "Idle life: the eyes look aside."
+      },
+      {
+        "name": "blink",
+        "value": "shut 70ms to scaleY(0.1), open 160ms ease-out; every 4-7s (first after 1.5-3s)",
+        "purpose": "Idle life: the eyes blink."
+      },
+      {
+        "name": "morph-open",
+        "value": "420ms ease-expo; CSS d from notchPath(260, menu-bar height) to notchPath(400, 156)",
+        "purpose": "The pill becomes the panel; the window grows first."
+      },
+      {
+        "name": "morph-close",
+        "value": "300ms ease-out; window shrinks after 320ms",
+        "purpose": "The panel becomes the pill; the morph runs first."
+      },
+      {
+        "name": "eyes-travel",
+        "value": "460ms ease-expo open, 300ms ease-out close; ear centre to (38, 58), scale 1 to 1.6",
+        "purpose": "The eyes move into the panel beside the greeting."
+      },
+      {
+        "name": "panel-fade",
+        "value": "in 260ms ease after 140ms; out 120ms ease",
+        "purpose": "Panel content arrives after the outline starts growing, leaves first. Kept under reduced motion."
+      },
+      {
+        "name": "dot-hide",
+        "value": "160ms ease; opacity to 0 while open",
+        "purpose": "The status dot steps aside while the panel is open."
+      },
+      {
+        "name": "hover-intent",
+        "value": "open after 200ms rest; close 450ms after leave",
+        "purpose": "Hover opens only on a deliberate rest, not a pass-by."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce",
+        "purpose": "No keyframes, no morph, no eye travel, no glance or blink transitions, idle loop off; the panel only fades. Idle life also pauses while document.hidden."
+      }
     ],
     "breakpoints": []
   },
@@ -33,9 +224,17 @@
       "name": "Notch Island",
       "kind": "custom",
       "refersTo": "island",
-      "description": "The whole window: the notch's outline widened to 260px, hardware black, eyes left and status dot right.",
+      "description": "The whole window closed: the notch's outline widened to 260px, hardware black, eyes left and status dot right.",
       "html": "<div class=\"ds-island\"><svg class=\"ds-island-shape\" viewBox=\"0 0 260 33\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 24 C6 28.97 10.03 33 15 33 L245 33 C249.97 33 254 28.97 254 24 L254 6 Q254 0 260 0 Z\"/></svg><div class=\"ds-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div><span class=\"ds-dot ds-dot-live\"></span></div>",
       "css": ".ds-island { position: relative; width: 260px; height: 33px; } .ds-island-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; animation: ds-emerge 560ms cubic-bezier(0.16, 1, 0.3, 1) 120ms backwards; } .ds-eyes { position: absolute; top: 50%; left: 22px; display: flex; gap: 4px; transform: translate(-50%, -50%); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-island:hover .ds-eye { transform: scaleY(0.1); transition-duration: 70ms; } .ds-dot { position: absolute; top: 50%; right: 22px; width: 7px; height: 7px; border-radius: 50%; transform: translate(50%, -50%); } .ds-dot-live { background: #32d74b; } @keyframes ds-emerge { from { clip-path: inset(0 calc(50% - 92px)); } to { clip-path: inset(0); } } @media (prefers-reduced-motion: reduce) { .ds-island-shape { animation: none; } .ds-eye { transition: none; } }"
+    },
+    {
+      "name": "Task Panel",
+      "kind": "custom",
+      "refersTo": "island-open",
+      "description": "The island open: the same outline at 400 by 156, eyes beside the greeting, shortcut chip, task box, one hint line.",
+      "html": "<div class=\"ds-panel\"><svg class=\"ds-panel-shape\" viewBox=\"0 0 400 156\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 147 C6 151.97 10.03 156 15 156 L385 156 C389.97 156 394 151.97 394 147 L394 6 Q394 0 400 0 Z\"/></svg><div class=\"ds-panel-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div><h1 class=\"ds-greeting\">Hi, I’m Playful.</h1><span class=\"ds-chip\"><svg viewBox=\"0 0 12 12\" fill=\"none\" stroke-width=\"1.3\" stroke-linecap=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"1\" width=\"4\" height=\"6.5\" rx=\"2\"/><path d=\"M2.5 6a3.5 3.5 0 0 0 7 0M6 9.5V11\"/></svg>⌥ Space</span><input class=\"ds-input ds-panel-input\" placeholder=\"Ask for a task…\" aria-label=\"Ask for a task\"><p class=\"ds-hint\">Press ⌥ Space anywhere to open me. Voice is coming soon.</p></div>",
+      "css": ".ds-panel { position: relative; width: 400px; height: 156px; color: #f5f5f3; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-panel-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; } .ds-panel-eyes { position: absolute; left: 38px; top: 58px; display: flex; gap: 4px; transform: translate(-50%, -50%) scale(1.6); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; } .ds-greeting { position: absolute; top: 46px; left: 62px; margin: 0; font-size: 17px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; } .ds-chip { position: absolute; top: 46px; right: 20px; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; background: #1c1c1e; color: #f5f5f3; font-size: 12px; font-weight: 500; } .ds-chip svg { width: 12px; height: 12px; stroke: rgb(245 245 243 / 0.42); } .ds-input { box-sizing: border-box; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: #1c1c1e; color: #f5f5f3; caret-color: #f5f5f3; font: inherit; font-size: 14px; outline: none; } .ds-input::placeholder { color: rgb(245 245 243 / 0.6); } .ds-input:focus-visible { box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24); } .ds-panel-input { position: absolute; top: 82px; left: 20px; width: 360px; } .ds-hint { position: absolute; top: 126px; left: 20px; right: 20px; margin: 0; color: rgb(245 245 243 / 0.6); font-size: 12px; line-height: 18px; }"
     },
     {
       "name": "Eyes",
@@ -68,41 +267,86 @@
       "description": "Not connected.",
       "html": "<span class=\"ds-dot-wrap-f\"><span class=\"ds-sdot-f\"></span></span>",
       "css": ".ds-dot-wrap-f { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 32px; background: #000000; border-radius: 9px; } .ds-sdot-f { width: 7px; height: 7px; border-radius: 50%; background: #ff6b5e; }"
+    },
+    {
+      "name": "Task Box",
+      "kind": "input",
+      "refersTo": "task-input",
+      "description": "Raised Black field, no border; focus is a faint 1px inset ring.",
+      "html": "<div class=\"ds-field-wrap\"><input class=\"ds-field\" placeholder=\"Ask for a task…\" aria-label=\"Ask for a task\"></div>",
+      "css": ".ds-field-wrap { width: 360px; padding: 20px; background: #000000; border-radius: 9px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-field { box-sizing: border-box; width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: #1c1c1e; color: #f5f5f3; caret-color: #f5f5f3; font: inherit; font-size: 14px; outline: none; transition: box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-field::placeholder { color: rgb(245 245 243 / 0.6); } .ds-field:focus-visible { box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24); }"
+    },
+    {
+      "name": "Shortcut Chip",
+      "kind": "chip",
+      "refersTo": "shortcut-chip",
+      "description": "Raised Black capsule with a mic icon and the voice shortcut as the OS writes it. Informational, not a button.",
+      "html": "<div class=\"ds-chip-wrap\"><span class=\"ds-chip-s\"><svg viewBox=\"0 0 12 12\" fill=\"none\" stroke-width=\"1.3\" stroke-linecap=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"1\" width=\"4\" height=\"6.5\" rx=\"2\"/><path d=\"M2.5 6a3.5 3.5 0 0 0 7 0M6 9.5V11\"/></svg>⌥ Space</span></div>",
+      "css": ".ds-chip-wrap { display: inline-flex; padding: 16px 20px; background: #000000; border-radius: 9px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-chip-s { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; background: #1c1c1e; color: #f5f5f3; font-size: 12px; font-weight: 500; } .ds-chip-s svg { width: 12px; height: 12px; stroke: rgb(245 245 243 / 0.42); }"
     }
   ],
   "narrative": {
     "northStar": "The notch, alive",
-    "overview": "The agent is a quiet presence that lives in the MacBook notch, not a window. The whole interface is one black island: the notch's own outline, widened just enough to give it two ears. The left ear holds a pair of eyes; the right ear holds one status dot. There is no visible text, no panel, no chrome. A glance at the top of the screen should tell a power user mid-task that the agent is there and whether it is connected, and nothing more.\n\nThe island is drawn in hardware black so it reads as continuous with the notch itself, on any wallpaper and in light or dark system appearance alike. Colour appears only as signal: warm white for the eyes, one live hue for \"connected\", one fault hue for errors, and a dimmed white for everything in between. Motion is calm and rare: the pill grows out of the notch once at launch, then the eyes blink and glance now and then. There is no continuous animation: no pulsing, spinning or shimmering, only brief occasional blinks and glances.\n\nThe same look ships on macOS and Windows, works fully offline (system fonts only, no remote assets), and hides itself over full-screen apps.",
+    "overview": "The agent is a quiet presence that lives in the MacBook notch, not a window. Closed, the whole interface is one black island: the notch's own outline, widened just enough to give it two ears. The left ear holds a pair of eyes; the right ear holds one status dot. The closed pill carries no visible text and no chrome. A glance at the top of the screen should tell a power user mid-task that the agent is there and whether it is connected, and nothing more.\n\nOpen, the same outline grows down into a short panel (400 by 156): the eyes travel out of the ear to sit beside a one-line greeting, with a voice-shortcut chip, one task box and one line of hint under it. It opens when the pointer rests on the pill, on Option+Space from any app, or from the Dock, and closes when the pointer leaves or on Escape. The panel says plainly what works today and what does not: voice and doing tasks are coming, and asking for a task gets an honest \"not yet\".\n\nThe island is drawn in hardware black so it reads as continuous with the notch itself, on any wallpaper and in light or dark system appearance alike. Colour appears only as signal: warm white for the eyes and words, one live hue for \"connected\", one fault hue for errors, a dimmed white for everything in between, and one raised black under the task box and the shortcut chip. Motion is calm and rare: the pill grows out of the notch once at launch, the outline morphs open and shut on request, and the eyes blink and glance now and then. There is no continuous animation: no pulsing, spinning or shimmering.\n\nThe same look ships on macOS and Windows, works fully offline (system fonts only, no remote assets), and hides itself over full-screen apps.",
     "keyCharacteristics": [
-      "One surface: a 260-wide, menu-bar-tall black island centred on the notch.",
-      "The notch's own geometry: flat top, concave flares, straight sides, rounded bottom.",
-      "Two eyes left, one status dot right; no visible text.",
-      "One live hue and one fault hue; everything else is black or warm white.",
-      "Calm, one-shot motion; idle life is occasional and fully off under reduced motion."
+      "One surface: a 260-wide, menu-bar-tall black island centred on the notch, which morphs into a 400 by 156 panel on request.",
+      "The notch's own geometry: flat top, concave flares, straight sides, rounded bottom, closed and open.",
+      "Closed: two eyes left, one status dot right, no visible text. Open: eyes, greeting, shortcut chip, task box, one hint line.",
+      "One live hue and one fault hue; everything else is black, raised black or warm white.",
+      "Calm motion: one-shot arrivals, a single path morph, occasional idle life; under reduced motion the panel only fades."
     ],
     "rules": [
-      { "name": "The Two Signals Rule", "body": "One live hue, one fault hue, nothing else. A new state reuses Live Green, Fault Coral or Dim Ink; it never introduces a third hue.", "section": "colors" },
-      { "name": "The Hardware Black Rule", "body": "The island is always #000000, in light and dark system appearance alike. It does not switch themes, tint, or go translucent.", "section": "colors" },
-      { "name": "The Silent Island Rule", "body": "The pill shows no visible words. Status is carried by the dot and announced through a screen-reader-only `role=\"status\"` line (\"Playful AI: Connected\" / \"Checking\" / \"Desktop app only\" / \"Not connected\").", "section": "typography" },
-      { "name": "The Part Of The Machine Rule", "body": "No shadow, border, blur or glow on the island. If it looks like it floats, it is wrong.", "section": "elevation" }
+      {
+        "name": "The Two Signals Rule",
+        "body": "One live hue, one fault hue, nothing else. A new state reuses Live Green, Fault Coral or Dim Ink; it never introduces a third hue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Hardware Black Rule",
+        "body": "The island is always #000000, in light and dark system appearance alike. It does not switch themes, tint, or go translucent.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Step Up Rule",
+        "body": "Raised Black is the only surface above the island, and only the task box and the shortcut chip get it. Nothing stacks a third level.",
+        "section": "colors"
+      },
+      {
+        "name": "The Silent Island Rule",
+        "body": "The closed pill shows no visible words. Status is carried by the dot and announced through a screen-reader-only `role=\"status\"` line (\"Playful AI: Connected\" / \"Checking\" / \"Desktop app only\" / \"Not connected\"). Words live only in the open panel.",
+        "section": "typography"
+      },
+      {
+        "name": "The Honest Line Rule",
+        "body": "The panel never claims a feature that is not built. The hint names the shortcut and says \"Voice is coming soon.\"; asking for a task replies \"I can’t do tasks yet. My hands arrive in a later build.\"; a shortcut owned by another app says so.",
+        "section": "typography"
+      },
+      {
+        "name": "The Part Of The Machine Rule",
+        "body": "No shadow, border, blur or glow on the island. If it looks like it floats, it is wrong.",
+        "section": "elevation"
+      }
     ],
     "dos": [
-      "Do keep the two eyes in the left ear and the single status dot in the right ear, both on the 22px ear centre.",
+      "Do keep the two eyes in the left ear and the single status dot in the right ear of the closed pill, both on the 22px ear centre.",
       "Do keep the island Hardware Black (#000000) on every platform and system appearance.",
-      "Do keep the notch's own outline (6px concave flares, 9px rounded bottom) when the pill changes size.",
-      "Do keep motion calm and one-shot: emerge once at launch, ring once per status change, blink and glance occasionally.",
-      "Do turn all animation off under reduced motion and pause idle life while the window is hidden.",
+      "Do keep the notch's own outline (6px concave flares, 9px rounded bottom) when the pill changes size, and open by morphing that same path.",
+      "Do keep the open panel short and calm: greeting, shortcut chip, one task box, one hint line, inside 400 by 156.",
+      "Do keep small text at 4.5:1 or above: Muted Ink is the dimmest a word may be, and Dim Ink is for non-text marks only.",
+      "Do keep words in the open panel only, in the system face.",
+      "Do keep Raised Black for the task box and the shortcut chip only.",
+      "Do keep motion calm and one-shot: emerge once at launch, ring once per status change, morph once per open or close, blink and glance occasionally.",
+      "Do turn the morph, eye travel and idle life off under reduced motion, leaving only the panel's fade, and pause idle life while the window is hidden.",
       "Do ship the same look on macOS and Windows, with system fonts and no remote fonts or assets.",
       "Do hide the pill over full-screen apps and keep the Dock icon."
     ],
     "donts": [
-      "Don't add an expanding panel or hover dropdown for now: the user removed it (\"Remove all this We dont want it now\"), and earlier called its eager hover-opening and focus outline \"too much\".",
+      "Don't put visible text on the closed pill.",
       "Don't add infinite pulsing or looping animation.",
       "Don't introduce a third signal hue beyond Live Green and Fault Coral.",
       "Don't add a shadow, border, blur or glow to the island.",
-      "Don't put visible text on the island.",
-      "Don't place anything in the middle 185px over the camera housing.",
-      "Don't present planned agent features as working."
+      "Don't place anything in the middle 179pt over the camera housing (the closed pill's middle, the open panel's top 32px).",
+      "Don't present planned agent features (voice, doing tasks) as working."
     ]
   }
 }

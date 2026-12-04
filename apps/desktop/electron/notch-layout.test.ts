@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { PILL_WIDTH, hasNotch, notchBounds, type DisplayInfo } from "./notch-layout";
+import { OPEN_SIZE, PILL_WIDTH, hasNotch, notchBounds, type DisplayInfo } from "./notch-layout";
 
-// Measured on the user's 14-inch MacBook (see the Task 5 notch spike).
+// Measured on the user's MacBook Air (Mac14,2): 1470x956 points, a 33pt menu bar.
 const notchedMac: DisplayInfo = {
   bounds: { x: 0, y: 0, width: 1470, height: 956 },
   workArea: { x: 0, y: 33, width: 1470, height: 858 },
@@ -53,5 +53,14 @@ describe("notchBounds", () => {
 
   test("a display to the right of the main one centres within its own bounds", () => {
     expect(notchBounds(externalMonitor, "darwin").x).toBe(1470 + Math.round((2560 - PILL_WIDTH) / 2));
+  });
+});
+
+describe("notchBounds when open", () => {
+  test("the open window keeps the pill's centre and grows down from the top edge", () => {
+    const closed = notchBounds(notchedMac, "darwin");
+    const open = notchBounds(notchedMac, "darwin", "open");
+    expect(open).toEqual({ x: Math.round((1470 - OPEN_SIZE.width) / 2), y: 0, ...OPEN_SIZE });
+    expect(open.x + open.width / 2).toBe(closed.x + closed.width / 2);
   });
 });

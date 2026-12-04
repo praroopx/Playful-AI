@@ -11,6 +11,9 @@ export const SAMPLE_APP_INFO: AppInfo = {
 export function fakeDesktopApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
   return {
     getAppInfo: async () => SAMPLE_APP_INFO,
+    getVoiceShortcut: async () => ({ accelerator: "Alt+Space", registered: true }),
+    setNotchOpen: async () => {},
+    onNotchOpenRequested: () => () => {},
     ...overrides,
   };
 }

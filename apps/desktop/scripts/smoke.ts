@@ -138,7 +138,21 @@ check("pill sits at the top centre of the screen", box.y === 0 && Math.abs(box.x
 const info = await run<{ name?: string; version?: string }>("window.api.getAppInfo()");
 check("getAppInfo returns the app's identity", info?.name === "Playful AI" && info?.version === "0.1.0", info);
 check("status dot reads Connected", (await run("document.querySelector('[role=status]').textContent")) === "Playful AI: Connected");
-check("window.api exposes only getAppInfo", JSON.stringify(await run("Object.keys(window.api)")) === '["getAppInfo"]');
+const apiKeys = await run<string[]>("Object.keys(window.api).sort()");
+check(
+  "window.api exposes only the four bridge methods",
+  JSON.stringify(apiKeys) === '["getAppInfo","getVoiceShortcut","onNotchOpenRequested","setNotchOpen"]',
+  apiKeys,
+);
+// `registered` is false when another copy (say, a dev run) already holds the shortcut, so only its shape is checked.
+const shortcut = await run<{ accelerator?: string; registered?: unknown }>("window.api.getVoiceShortcut()");
+check("voice shortcut is Option/Alt + Space", shortcut?.accelerator === "Alt+Space" && typeof shortcut.registered === "boolean", shortcut);
+const opened = await run<{ w: number; h: number }>("window.api.setNotchOpen(true).then(() => new Promise((r) => setTimeout(() => r({ w: innerWidth, h: innerHeight }), 300)))");
+check("opening grows the window to the 400 x 156 panel", opened?.w === 400 && opened?.h === 156, opened);
+const rejected = await run<string>("window.api.setNotchOpen({ width: 9999 }).then(() => 'accepted', (e) => String(e.message))");
+check("a window size from the page is rejected", typeof rejected === "string" && rejected.includes("Invalid IPC input"), rejected);
+const closed = await run<number>("window.api.setNotchOpen(false).then(() => new Promise((r) => setTimeout(() => r(innerWidth), 300)))");
+check("closing shrinks the window back to the pill", closed === 260, closed);
 check("no Node.js in the renderer", (await run("typeof require + typeof process")) === "undefinedundefined");
 
 const csp = await run<string | null>("fetch('/').then((r) => r.headers.get('content-security-policy'))");

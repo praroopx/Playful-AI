@@ -17,3 +17,20 @@ export function useWindowSize(fallback: { width: number; height: number }): { wi
   const [width, height] = size.split("x").map(Number);
   return { width: width ?? fallback.width, height: height ?? fallback.height };
 }
+
+let lastClosedHeight = 32;
+
+/**
+ * The closed pill's height (the menu bar's, on a notched Mac), remembered while the window is open
+ * and taller. The window is exactly `pillWidth` wide only when closed, which is when it is read.
+ */
+export function useClosedPillHeight(pillWidth: number): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      if (window.innerWidth === pillWidth) lastClosedHeight = window.innerHeight;
+      return lastClosedHeight;
+    },
+    () => lastClosedHeight,
+  );
+}
