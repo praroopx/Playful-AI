@@ -14,7 +14,7 @@ describe("notchReducer", () => {
     expect(notchReducer(hoverOpen, { type: "leaveIntent" })).toEqual(CLOSED);
   });
 
-  test("the shortcut opens and pins it, so leaving does not close it", () => {
+  test("the Dock opens and pins it, so leaving does not close it", () => {
     const opened = notchReducer(CLOSED, { type: "openRequested" });
     expect(opened).toEqual(pinnedOpen);
     expect(notchReducer(opened, { type: "leaveIntent" })).toEqual(pinnedOpen);
@@ -43,7 +43,7 @@ describe("notchReducer", () => {
     expect(notchReducer(afterLeave, { type: "hoverIntent" })).toEqual(hoverOpen);
   });
 
-  test("the shortcut still opens a panel the user just closed", () => {
+  test("the Dock still opens a panel the user just closed", () => {
     expect(notchReducer(closedByUser, { type: "openRequested" })).toEqual(pinnedOpen);
   });
 });

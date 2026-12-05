@@ -1,0 +1,55 @@
+import type { VoiceEvent, VoiceUnavailableReason } from "@desktop-agent/shared";
+
+/** How long the caption stays after Kokoro finishes. */
+export const CAPTION_MS = 4000;
+/** How long "nothing heard" shows before the pill rests. */
+export const NOTHING_HEARD_MS = 1500;
+
+export type VoicePhase = "idle" | "listening" | "transcribing" | "heard" | "nothing-heard" | "speaking" | "unavailable";
+
+export interface VoicePhaseState {
+  phase: VoicePhase;
+  /** The transcript shown as a caption while heard or speaking. */
+  heard?: string;
+  reason?: VoiceUnavailableReason;
+  /** The reply finished playing; only then does the caption start its countdown. */
+  replied?: boolean;
+}
+
+export type VoicePhaseInput = VoiceEvent | { type: "playbackEnded" } | { type: "captionExpired" };
+
+export const VOICE_IDLE: VoicePhaseState = { phase: "idle" };
+
+/** What the pill shows for each voice event, playback end and caption timeout. */
+export function voicePhaseReducer(state: VoicePhaseState, input: VoicePhaseInput): VoicePhaseState {
+  if (input.type === "listening") return { phase: "listening" };
+  if (input.type === "unavailable") return { phase: "unavailable", reason: input.reason };
+  if (state.phase === "unavailable") return input.type === "captionExpired" ? VOICE_IDLE : state; // until it has been read
+  switch (input.type) {
+    case "stopped":
+      return state; // keep "listening" until main says transcribing
+    case "cancelled":
+      return VOICE_IDLE;
+    case "transcribing":
+      return { phase: "transcribing" };
+    case "heard":
+      return { phase: "heard", heard: input.text };
+    case "nothing-heard":
+      return { phase: "nothing-heard" };
+    case "speaking":
+      return state.heard ? { phase: "speaking", heard: state.heard } : { phase: "speaking" };
+    case "playbackEnded":
+      if (state.phase !== "speaking") return state;
+      return state.heard ? { phase: "heard", heard: state.heard, replied: true } : VOICE_IDLE;
+    case "captionExpired":
+      return state.phase === "heard" || state.phase === "nothing-heard" ? VOICE_IDLE : state;
+  }
+}
+
+/** How long this state shows before the hook should send captionExpired; null when it stays. */
+export function holdMs(state: VoicePhaseState): number | null {
+  if (state.phase === "heard") return state.replied ? CAPTION_MS : null; // main always follows heard with speaking or unavailable
+  if (state.phase === "nothing-heard") return NOTHING_HEARD_MS;
+  if (state.phase === "unavailable") return CAPTION_MS;
+  return null;
+}

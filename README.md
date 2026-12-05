@@ -2,7 +2,7 @@
 
 A personal desktop agent for macOS and Windows: tell your computer **what** to do, and the agent works out **how**.
 
-**Status: foundation only.** Today the app is a small black pill that extends the MacBook notch, with two eyes on the left and a status dot on the right. There is no AI, voice or automation yet. Progress is tracked in [docs/Features.md](docs/Features.md).
+**Status: foundation plus local voice.** The app is a small black pill that extends the MacBook notch, with two eyes on the left and a status dot on the right. Hold **Option + Space**, talk and let go: it shows what it heard and answers out loud, all on your machine. It cannot act on what you say yet (no AI agent or automation). Progress is tracked in [docs/Features.md](docs/Features.md).
 
 ## Requirements
 
@@ -23,6 +23,21 @@ bunx electron --version
 
 It should print `v45.6.1`.
 
+### Voice models (once, about 1 GB)
+
+```bash
+bun run voice:models
+```
+
+This downloads Parakeet (speech to text) and Kokoro (text to speech) from Hugging Face at pinned revisions, checks every file's SHA-256 against `apps/desktop/voice-models.lock.json`, and installs them in `~/Library/Application Support/Playful AI/models` (Windows: `%APPDATA%\Playful AI\models`). Run it again any time: correct files are skipped, and a broken or missing file is downloaded again.
+
+### Using voice
+
+- **Hold Option + Space**, talk, let go. The right ear shows level bars while it listens, then your words appear under the notch and a voice answers.
+- **English only.** The words are transcribed after you let go, not while you talk.
+- **macOS asks twice the first time:** once for the **microphone** (needed), and for **Accessibility** if you want hold-to-talk. Without Accessibility, press Option + Space to start and press it again to stop. The open panel says which mode is on.
+- Audio never leaves the computer.
+
 ## Commands
 
 Run these from the repository root.
@@ -32,7 +47,8 @@ Run these from the repository root.
 | `bun run dev` | Starts Next.js on `localhost:3000`, builds the Electron code, then opens the app pointed at the dev server. Ctrl+C stops both. |
 | `bun run build` | Builds the renderer into `apps/desktop/out/` (static export) and the Electron code into `apps/desktop/dist-electron/`. |
 | `bun run start` | Runs the production build: Electron serves `out/` over `app://desktop/`. Run `bun run build` first. |
-| `bun run smoke` | Builds, launches the production app in a throwaway profile and runs 17 security and behaviour checks. `-- --no-build` skips the build. |
+| `bun run smoke` | Builds, launches the production app in a throwaway profile and runs 27 security and behaviour checks. `-- --no-build` skips the build. |
+| `bun run voice:models` | Downloads and verifies the voice models (see above). |
 | `bun test` | All unit tests (Bun's test runner). |
 | `bun run typecheck` | Type checks every workspace with `bun check`. |
 | `bun run lint` | ESLint on the desktop app. |
@@ -52,7 +68,10 @@ apps/desktop/                 the Electron app
   components/notch/           the notch pill UI
   hooks/  lib/  types/        renderer logic, pure helpers, window.api typing
   electron/                   main process, preload, app:// protocol, security, notch window maths
-  scripts/                    dev.ts (dev launcher), smoke.ts (production smoke test)
+  electron/voice/             hold-to-talk, voice session, speech engine (utility process), model pins
+  public/                     pcm-capture.worklet.js (microphone capture)
+  scripts/                    dev.ts (dev launcher), smoke.ts (smoke test), voice-models.ts (model download)
+  voice-models.lock.json      pinned model files with sizes and SHA-256
   PRODUCT.md  DESIGN.md       product context and the design system
 packages/shared/              IPC channel names, Zod schemas and the DesktopApi type
 docs/                         architecture, feature checklist, implementation plan
@@ -64,9 +83,13 @@ docs/                         architecture, feature checklist, implementation pl
 - [apps/desktop/DESIGN.md](apps/desktop/DESIGN.md): the notch pill's design system: geometry, colour, motion, accessibility.
 - [apps/desktop/PRODUCT.md](apps/desktop/PRODUCT.md): who it is for and the product principles.
 - [docs/Features.md](docs/Features.md): the feature checklist.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): credits and licences for the voice models and native libraries.
 
 ## Troubleshooting
 
 - **`bun run dev` says the Next dev server did not start:** something else is using port 3000, or another `next dev` is already running in `apps/desktop`. Stop it and retry.
 - **The app starts and immediately quits:** another copy of Playful AI is already running (the app allows one instance). Quit it from the Dock first. `bun run smoke` is not affected: it uses its own profile.
+- **The caption says "Voice models aren’t installed":** run `bun run voice:models`.
+- **The caption says "I can’t hear you":** allow the microphone for Playful AI (in development, for Electron) in System Settings → Privacy & Security → Microphone, then try again.
+- **Option + Space only starts listening and you have to press it again to stop:** Accessibility is off, so the app is in toggle mode. Allow it in System Settings → Privacy & Security → Accessibility and restart the app.
 - **ESLint or TypeScript complain about versions:** TypeScript is pinned to 6.0 and ESLint to 9, because the Next.js lint plugins do not support newer versions yet. Do not upgrade them separately.

@@ -1,5 +1,6 @@
 "use client";
 
+import { NOT_YET_REPLY } from "@desktop-agent/shared";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "./notch.module.css";
 
@@ -7,16 +8,14 @@ type TaskPanelProps = {
   open: boolean;
   /** The voice shortcut as the OS writes it ("⌥ Space"); null until the main process answers. */
   shortcutLabel: string | null;
-  shortcutRegistered: boolean;
-  /** Changes each time the shortcut asks for the task box to take focus. */
+  /** How to use voice right now (lib/voice-copy.ts). */
+  hint: string;
+  /** Changes each time the Dock asks for the task box to take focus. */
   focusRequests: number;
   onAsk: () => void;
   onFocus: () => void;
   onBlur: () => void;
 };
-
-/** The agent cannot act yet, so asking gets an honest answer instead of a pretend one. */
-export const NOT_YET_REPLY = "I can’t do tasks yet. My hands arrive in a later build.";
 
 function MicIcon() {
   return (
@@ -28,7 +27,7 @@ function MicIcon() {
 }
 
 /** The open panel: greeting, voice shortcut, task box, and one line under it. */
-export function TaskPanel({ open, shortcutLabel, shortcutRegistered, focusRequests, onAsk, onFocus, onBlur }: TaskPanelProps) {
+export function TaskPanel({ open, shortcutLabel, hint, focusRequests, onAsk, onFocus, onBlur }: TaskPanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const [task, setTask] = useState("");
   const [replied, setReplied] = useState(false);
@@ -44,12 +43,6 @@ export function TaskPanel({ open, shortcutLabel, shortcutRegistered, focusReques
     setReplied(true);
     onAsk();
   };
-
-  const hint = !shortcutLabel
-    ? "Type a task and press Return."
-    : shortcutRegistered
-      ? `Press ${shortcutLabel} anywhere to open me. Voice is coming soon.`
-      : `${shortcutLabel} is taken by another app, so it can’t open me yet.`;
 
   return (
     <section className={styles.panel} aria-label="Playful AI" aria-hidden={!open} inert={!open}>

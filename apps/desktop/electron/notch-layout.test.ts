@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OPEN_SIZE, PILL_WIDTH, hasNotch, notchBounds, type DisplayInfo } from "./notch-layout";
+import { CAPTION_SIZE, OPEN_SIZE, PILL_WIDTH, hasNotch, notchBounds, type DisplayInfo } from "./notch-layout";
 
 // Measured on the user's MacBook Air (Mac14,2): 1470x956 points, a 33pt menu bar.
 const notchedMac: DisplayInfo = {
@@ -62,5 +62,13 @@ describe("notchBounds when open", () => {
     const open = notchBounds(notchedMac, "darwin", "open");
     expect(open).toEqual({ x: Math.round((1470 - OPEN_SIZE.width) / 2), y: 0, ...OPEN_SIZE });
     expect(open.x + open.width / 2).toBe(closed.x + closed.width / 2);
+  });
+
+  test("the caption window grows down from the same centre, shorter than the panel", () => {
+    const closed = notchBounds(notchedMac, "darwin");
+    const caption = notchBounds(notchedMac, "darwin", "caption");
+    expect(caption).toEqual({ x: Math.round((1470 - CAPTION_SIZE.width) / 2), y: 0, ...CAPTION_SIZE });
+    expect(caption.x + caption.width / 2).toBe(closed.x + closed.width / 2);
+    expect(caption.height).toBeLessThan(OPEN_SIZE.height);
   });
 });

@@ -1,20 +1,26 @@
 import {
   AppInfoSchema,
   IPC_CHANNELS,
-  NotchOpenSchema,
-  VoiceShortcutSchema,
+  NotchModeSchema,
+  VoiceAudioChunkSchema,
+  VoiceStatusSchema,
   parseInput,
   type AppInfo,
-  type VoiceShortcut,
+  type NotchMode,
+  type VoiceStatus,
 } from "@desktop-agent/shared";
-import { app, ipcMain, type IpcMainInvokeEvent } from "electron";
+import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { isAllowedOrigin } from "./security";
 
 type Handlers = {
-  /** The registered voice shortcut, read when the renderer asks. */
-  voiceShortcut(): VoiceShortcut;
-  /** Grow (true) or shrink (false) the notch window. */
-  setNotchOpen(open: boolean): void;
+  /** Shortcut, hold/toggle mode and model state, read when the renderer asks. */
+  voiceStatus(): VoiceStatus;
+  /** Size the notch window for the closed pill, the voice caption or the open panel. */
+  setNotchMode(mode: NotchMode): void;
+  /** One validated chunk of 16 kHz microphone audio. */
+  voiceAudio(chunk: Float32Array): void;
+  /** The renderer sent its last chunk; resolves once the turn is transcribed. */
+  voiceAudioEnd(): Promise<void>;
 };
 
 /**
@@ -22,10 +28,9 @@ type Handlers = {
  * `parseInput(schema, value)` from @desktop-agent/shared before using it.
  */
 export function registerIpcHandlers(appOrigin: string, handlers: Handlers): void {
+  const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => isAllowedOrigin(event.senderFrame?.url, appOrigin);
   const assertTrusted = (event: IpcMainInvokeEvent) => {
-    if (!isAllowedOrigin(event.senderFrame?.url, appOrigin)) {
-      throw new Error("Blocked IPC call from an untrusted sender");
-    }
+    if (!trusted(event)) throw new Error("Blocked IPC call from an untrusted sender");
   };
 
   ipcMain.handle(IPC_CHANNELS.getAppInfo, (event): AppInfo => {
@@ -38,13 +43,26 @@ export function registerIpcHandlers(appOrigin: string, handlers: Handlers): void
     });
   });
 
-  ipcMain.handle(IPC_CHANNELS.getVoiceShortcut, (event): VoiceShortcut => {
+  ipcMain.handle(IPC_CHANNELS.getVoiceStatus, (event): VoiceStatus => {
     assertTrusted(event);
-    return VoiceShortcutSchema.parse(handlers.voiceShortcut());
+    return VoiceStatusSchema.parse(handlers.voiceStatus());
   });
 
-  ipcMain.handle(IPC_CHANNELS.setNotchOpen, (event, value: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.setNotchMode, (event, value: unknown) => {
     assertTrusted(event);
-    handlers.setNotchOpen(parseInput(NotchOpenSchema, value));
+    handlers.setNotchMode(parseInput(NotchModeSchema, value));
+  });
+
+  // Fire-and-forget, so a bad chunk is dropped (with a log line) instead of throwing back to the page.
+  ipcMain.on(IPC_CHANNELS.voiceAudio, (event, value: unknown) => {
+    if (!trusted(event)) return;
+    const chunk = VoiceAudioChunkSchema.safeParse(value);
+    if (chunk.success) handlers.voiceAudio(chunk.data);
+    else console.warn("dropped an invalid voice audio chunk");
+  });
+
+  ipcMain.handle(IPC_CHANNELS.voiceAudioEnd, (event) => {
+    assertTrusted(event);
+    return handlers.voiceAudioEnd();
   });
 }

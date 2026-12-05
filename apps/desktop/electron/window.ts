@@ -2,10 +2,19 @@ import { BrowserWindow, screen, type Session } from "electron";
 import { notchBounds, type NotchMode } from "./notch-layout";
 import { isAllowedOrigin, originOf } from "./security";
 
-/** Deny every permission (camera, mic, notifications, …) until a feature opts in on purpose. */
-export function hardenSession(session: Session): void {
-  session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
+/**
+ * Deny every permission (camera, notifications, …) except the microphone, and that only for the
+ * app's own page and audio alone: hold-to-talk needs it. Nothing else has opted in.
+ */
+export function hardenSession(session: Session, appOrigin: string): void {
+  session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    const audioOnly = "mediaTypes" in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio";
+    callback(permission === "media" && audioOnly && isAllowedOrigin(details.requestingUrl, appOrigin));
+  });
+  session.setPermissionCheckHandler(
+    (_webContents, permission, requestingOrigin, details) =>
+      permission === "media" && details.mediaType === "audio" && isAllowedOrigin(requestingOrigin, appOrigin),
+  );
 }
 
 /** Pins a window's content to the app's own origin: no popups, no navigation away, no <webview>. */

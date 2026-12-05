@@ -4,10 +4,16 @@
  */
 export const IPC_CHANNELS = {
   getAppInfo: "app:get-info",
-  /** renderer → main: the voice shortcut and whether the OS let us register it. */
-  getVoiceShortcut: "shortcut:get-voice",
-  /** renderer → main: grow (true) or shrink (false) the notch window. */
-  setNotchOpen: "notch:set-open",
-  /** main → renderer: the shortcut or the Dock asked the panel to open with the task box focused. */
+  /** renderer → main: the voice shortcut, hold or toggle mode, and whether the models are installed. */
+  getVoiceStatus: "voice:get-status",
+  /** renderer → main: size the notch window for the closed pill, the voice caption or the open panel. */
+  setNotchMode: "notch:set-mode",
+  /** main → renderer: the Dock asked the panel to open with the task box focused. */
   notchOpenRequested: "notch:open-requested",
+  /** main → renderer: one VoiceEvent (listening, stopped, heard, speaking, …). */
+  voiceEvent: "voice:event",
+  /** renderer → main (fire and forget): one chunk of 16 kHz microphone audio. */
+  voiceAudio: "voice:audio",
+  /** renderer → main: the microphone is stopped and every chunk was sent; transcribe now. */
+  voiceAudioEnd: "voice:audio-end",
 } as const;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { AppInfoSchema, IPC_CHANNELS, NotchOpenSchema, VoiceShortcutSchema, parseInput } from "./ipc";
+import { AppInfoSchema, IPC_CHANNELS, NotchModeSchema, parseInput } from "./ipc";
 
 describe("parseInput", () => {
   const schema = z.object({ n: z.number() });
@@ -14,17 +14,11 @@ describe("parseInput", () => {
   });
 });
 
-describe("NotchOpenSchema", () => {
-  test("accepts only open or closed, so the renderer cannot ask for arbitrary window sizes", () => {
-    expect(parseInput(NotchOpenSchema, true)).toBe(true);
-    expect(() => parseInput(NotchOpenSchema, { width: 9999 })).toThrow(/^Invalid IPC input:/);
-  });
-});
-
-describe("VoiceShortcutSchema", () => {
-  test("describes the shortcut and whether the OS let us register it", () => {
-    expect(VoiceShortcutSchema.safeParse({ accelerator: "Alt+Space", registered: true }).success).toBe(true);
-    expect(VoiceShortcutSchema.safeParse({ accelerator: "Alt+Space" }).success).toBe(false);
+describe("NotchModeSchema", () => {
+  test("accepts only the three named sizes, so the renderer cannot ask for arbitrary window sizes", () => {
+    expect(parseInput(NotchModeSchema, "caption")).toBe("caption");
+    expect(() => parseInput(NotchModeSchema, true)).toThrow(/^Invalid IPC input:/);
+    expect(() => parseInput(NotchModeSchema, { width: 9999 })).toThrow(/^Invalid IPC input:/);
   });
 });
 

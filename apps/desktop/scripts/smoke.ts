@@ -140,19 +140,29 @@ check("getAppInfo returns the app's identity", info?.name === "Playful AI" && in
 check("status dot reads Connected", (await run("document.querySelector('[role=status]').textContent")) === "Playful AI: Connected");
 const apiKeys = await run<string[]>("Object.keys(window.api).sort()");
 check(
-  "window.api exposes only the four bridge methods",
-  JSON.stringify(apiKeys) === '["getAppInfo","getVoiceShortcut","onNotchOpenRequested","setNotchOpen"]',
+  "window.api exposes only the seven bridge methods",
+  JSON.stringify(apiKeys) === '["endVoiceAudio","getAppInfo","getVoiceStatus","onNotchOpenRequested","onVoiceEvent","sendVoiceAudio","setNotchMode"]',
   apiKeys,
 );
 // `registered` is false when another copy (say, a dev run) already holds the shortcut, so only its shape is checked.
-const shortcut = await run<{ accelerator?: string; registered?: unknown }>("window.api.getVoiceShortcut()");
-check("voice shortcut is Option/Alt + Space", shortcut?.accelerator === "Alt+Space" && typeof shortcut.registered === "boolean", shortcut);
-const opened = await run<{ w: number; h: number }>("window.api.setNotchOpen(true).then(() => new Promise((r) => setTimeout(() => r({ w: innerWidth, h: innerHeight }), 300)))");
+const voice = await run<{ accelerator?: string; registered?: unknown; mode?: string; models?: string }>("window.api.getVoiceStatus()");
+check(
+  "voice status: Option/Alt + Space, hold or toggle, models ready or missing",
+  voice?.accelerator === "Alt+Space" && typeof voice.registered === "boolean" && ["hold", "toggle"].includes(voice.mode ?? "") && ["ready", "missing"].includes(voice.models ?? ""),
+  voice,
+);
+const sizeAfter = (mode: string) => `window.api.setNotchMode('${mode}').then(() => new Promise((r) => setTimeout(() => r({ w: innerWidth, h: innerHeight }), 300)))`;
+const opened = await run<{ w: number; h: number }>(sizeAfter("open"));
 check("opening grows the window to the 400 x 156 panel", opened?.w === 400 && opened?.h === 156, opened);
-const rejected = await run<string>("window.api.setNotchOpen({ width: 9999 }).then(() => 'accepted', (e) => String(e.message))");
+const captioned = await run<{ w: number; h: number }>(sizeAfter("caption"));
+check("the voice caption sizes the window to 400 x 92", captioned?.w === 400 && captioned?.h === 92, captioned);
+const rejected = await run<string>("window.api.setNotchMode({ width: 9999 }).then(() => 'accepted', (e) => String(e.message))");
 check("a window size from the page is rejected", typeof rejected === "string" && rejected.includes("Invalid IPC input"), rejected);
-const closed = await run<number>("window.api.setNotchOpen(false).then(() => new Promise((r) => setTimeout(() => r(innerWidth), 300)))");
-check("closing shrinks the window back to the pill", closed === 260, closed);
+const closed = await run<{ w: number }>(sizeAfter("closed"));
+check("closing shrinks the window back to the pill", closed?.w === 260, closed);
+const ended = await run<string>("window.api.endVoiceAudio().then(() => 'ok', (e) => String(e.message))");
+check("ending audio with no voice turn open is a harmless no-op", ended === "ok", ended);
+check("sending bad audio does not throw in the page", (await run("(window.api.sendVoiceAudio(new Float32Array([9])), 'sent')")) === "sent");
 check("no Node.js in the renderer", (await run("typeof require + typeof process")) === "undefinedundefined");
 
 const csp = await run<string | null>("fetch('/').then((r) => r.headers.get('content-security-policy'))");
@@ -167,12 +177,18 @@ const missing = await run<{ status: number; isNext404: boolean }>("fetch('/no-su
 check("unknown route gets Next's 404 page with status 404", missing.status === 404 && missing.isNext404, missing);
 const asset = await run("fetch(document.querySelector('script[src]').src).then((r) => r.status)");
 check("bundled scripts load (200)", asset === 200, asset);
+const worklet = await run<{ status: number; type: string | null }>("fetch('/pcm-capture.worklet.js').then((r) => ({ status: r.status, type: r.headers.get('content-type') }))");
+check("the microphone worklet is served as JavaScript", worklet.status === 200 && /javascript/.test(worklet.type ?? ""), worklet);
+const capture = await run<string>("new AudioContext({ sampleRate: 16000 }).audioWorklet.addModule('/pcm-capture.worklet.js').then(() => 'loaded', (e) => String(e))");
+check("the worklet loads into a 16 kHz AudioContext under the CSP", capture === "loaded", capture);
 
 check("window.open is blocked", (await run("window.open('https://example.com')")) === null);
 await run("location.href = 'https://example.com'; 1");
 await Bun.sleep(800);
 check("navigation to other sites is blocked", (await run("location.href")) === APP_URL);
 check("camera permission is denied", (await run("navigator.permissions.query({ name: 'camera' }).then((p) => p.state)")) === "denied");
+const mic = await run("navigator.permissions.query({ name: 'microphone' }).then((p) => p.state)");
+check("microphone permission is allowed for the app (hold-to-talk)", mic === "granted" || mic === "prompt", mic);
 
 check("no console errors or CSP violations while loading", loadProblems.length === 0, loadProblems);
 

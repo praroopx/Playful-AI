@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "bun scripts/dev.ts",
     "build:renderer": "next build",
-    "build:electron": "bun build electron/main.ts electron/preload.ts --outdir dist-electron --target node --format cjs --external electron --entry-naming '[name].cjs'",
+    "build:electron": "bun build electron/main.ts electron/preload.ts electron/voice/engine.ts --outdir dist-electron --target node --format cjs --external electron --external sherpa-onnx-node --external uiohook-napi --entry-naming '[name].cjs'",
+    "voice:models": "bun scripts/voice-models.ts",
     "build": "bun run build:renderer && bun run build:electron",
     "start": "electron .",
     "lint": "eslint .",
@@ -20,6 +21,8 @@
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sherpa-onnx-node": "2.0.3",
+    "uiohook-napi": "1.5.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {

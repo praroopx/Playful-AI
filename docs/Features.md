@@ -4,7 +4,7 @@
 
 This file is the project checklist. Tick a box (`- [x]`) once that feature works end to end and has been checked in the real app. An unticked item marked *(partial: …)* has some groundwork in place but is not done.
 
-**Progress:** 8 / 62 done
+**Progress:** 10 / 62 done
 
 ---
 
@@ -24,11 +24,11 @@ The groundwork every other feature sits on. See [the foundation plan](superpower
 
 How you talk to the agent and how it answers.
 
-- [x] **Global keyboard shortcut:** opens the assistant from any app. *(Option + Space on macOS, verified with a real keystroke; not changeable yet, and untested on Windows, where Alt + Space clashes with the system window menu.)*
-- [ ] **Push-to-talk voice commands:** hold a key to speak, release to send.
-- [ ] **Speech-to-text:** turns your voice into a text command.
-- [ ] **Text-to-speech responses:** the agent reads its answers aloud.
-- [ ] **Interrupt and cancel tasks:** stop a running task immediately, by voice or key.
+- [ ] **Global keyboard shortcut:** opens the assistant from any app. *(not done: Option + Space is reserved for voice and no longer opens the panel (user decision, 2026-12-05); the panel opens on hover or from the Dock.)*
+- [x] **Push-to-talk voice commands:** hold a key to speak, release to send. *(Option + Space, 2026-12-05. Needs Accessibility on macOS for hold; without it, press to start and press again to stop. The words go to speech-to-text; nothing acts on them until the agent exists.)*
+- [x] **Speech-to-text:** turns your voice into a text command. *(local Parakeet TDT 0.6B v2, English only, transcribed after you let go, not while you talk.)*
+- [x] **Text-to-speech responses:** the agent reads its answers aloud. *(local Kokoro v1.0, voice af_heart. Its only answer today is "I can’t do tasks yet".)*
+- [ ] **Interrupt and cancel tasks:** stop a running task immediately, by voice or key. *(partial: holding Option + Space again stops a reply that is still playing; there are no tasks to cancel yet.)*
 
 ## 2. AI Agent
 
@@ -80,7 +80,7 @@ The guardrails that keep you in control.
 
 The window where you watch and steer the agent.
 
-- [ ] **Floating assistant:** an always-available presence the user can reach from any app. *(partial: the notch pill is always on screen on every desktop Space and opens into a short panel on hover or Option + Space, with a task box; it cannot carry out tasks yet.)*
+- [ ] **Floating assistant:** an always-available presence the user can reach from any app. *(partial: the notch pill is always on screen on every desktop Space and opens into a short panel on hover or from the Dock, with a task box; it cannot carry out tasks yet.)*
 - [ ] **Active task monitoring:** live view of what is running now.
 - [ ] **Task history:** browse past tasks.
 - [ ] **Execution timeline:** step-by-step view of each task.

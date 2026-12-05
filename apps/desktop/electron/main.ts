@@ -1,15 +1,26 @@
 import { IPC_CHANNELS } from "@desktop-agent/shared/channels";
-import { app, BrowserWindow, screen, session } from "electron";
+import type { VoiceEvent } from "@desktop-agent/shared";
+import { app, BrowserWindow, screen, session, systemPreferences } from "electron";
 import path from "node:path";
 import { registerIpcHandlers } from "./ipc";
 import type { NotchMode } from "./notch-layout";
 import { APP_SCHEME, handleAppProtocol, registerAppScheme } from "./protocol";
 import { getStartUrl, originOf } from "./security";
-import { registerVoiceShortcut } from "./voice-shortcut";
+import { SpeechEngine } from "./voice/engine-client";
+import { modelsInstalled, modelsRoot } from "./voice/models";
+import { startPushToTalk } from "./voice/push-to-talk";
+import { VoiceSession } from "./voice/session";
 import { createNotchWindow, hardenSession, placeNotchWindow } from "./window";
 
 registerAppScheme();
 app.enableSandbox();
+
+/** macOS asks the user once; Windows and Linux leave microphone access to the OS settings. */
+async function microphoneAllowed(): Promise<boolean> {
+  if (process.platform !== "darwin") return true;
+  if (systemPreferences.getMediaAccessStatus("microphone") === "granted") return true;
+  return systemPreferences.askForMediaAccess("microphone");
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -28,7 +39,7 @@ if (!app.requestSingleInstanceLock()) {
     });
   };
 
-  /** The shortcut or the Dock: open the panel and give it keyboard focus for the task box. */
+  /** The Dock: open the panel and give it keyboard focus for the task box. */
   const requestOpen = () => {
     if (!notchWindow) return openWindow();
     notchWindow.focus();
@@ -36,17 +47,47 @@ if (!app.requestSingleInstanceLock()) {
   };
 
   void app.whenReady().then(() => {
-    hardenSession(session.defaultSession);
+    const appOrigin = originOf(startUrl);
+    hardenSession(session.defaultSession, appOrigin);
     if (startUrl.startsWith(`${APP_SCHEME}:`)) {
       handleAppProtocol(path.join(app.getAppPath(), "out"));
     }
-    const voiceShortcut = registerVoiceShortcut(requestOpen);
-    registerIpcHandlers(originOf(startUrl), {
-      voiceShortcut: () => voiceShortcut,
-      setNotchOpen: (open) => {
-        mode = open ? "open" : "closed";
+
+    // Voice: models live in userData (outside the install), inference in an isolated utility process.
+    const models = modelsRoot(app.getPath("userData"));
+    const modelsReady = () => Object.values(modelsInstalled(models)).every(Boolean);
+    const engine = new SpeechEngine({ entryPath: path.join(app.getAppPath(), "dist-electron", "engine.cjs"), modelsRoot: models });
+    const voice = new VoiceSession({
+      send: (event: VoiceEvent) => notchWindow?.webContents.send(IPC_CHANNELS.voiceEvent, event),
+      modelsReady,
+      microphoneAllowed,
+      transcribe: (samples) => engine.transcribe(samples),
+      speak: (text) => engine.speak(text),
+    });
+    // Option + Space only ever talks; it never opens the panel or takes focus.
+    const pushToTalk = startPushToTalk({
+      onStart: () => void voice.start(),
+      onStop: () => voice.stop(),
+      onCancel: () => voice.cancel(),
+    });
+    app.on("will-quit", () => {
+      pushToTalk.dispose();
+      engine.dispose();
+    });
+
+    registerIpcHandlers(appOrigin, {
+      voiceStatus: () => ({
+        accelerator: pushToTalk.accelerator,
+        registered: pushToTalk.registered,
+        mode: pushToTalk.mode,
+        models: modelsReady() ? "ready" : "missing",
+      }),
+      setNotchMode: (next) => {
+        mode = next;
         if (notchWindow) placeNotchWindow(notchWindow, mode);
       },
+      voiceAudio: (chunk) => voice.addAudio(chunk),
+      voiceAudioEnd: () => voice.end(),
     });
     openWindow();
 

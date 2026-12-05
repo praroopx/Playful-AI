@@ -1,6 +1,6 @@
 /*
- * Closed, the window is exactly the pill: 260 wide, as tall as the menu bar. Open, it is 400 x 156
- * and the notch outline morphs into the panel (one SVG path, lib/notch-path.ts, animated with CSS `d`).
+ * Closed, the window is exactly the pill: 260 wide, as tall as the menu bar. Captioned (voice), it is
+ * 400 x 92; open, 400 x 156, and the notch outline morphs into either (one SVG path, lib/notch-path.ts, animated with CSS `d`).
  * The notch hardware is 179pt wide (measured with AppKit on a MacBook Air), so each closed ear is
  * about 40pt: eyes centred 22px from the left edge, the dot 22px from the right. Open, nothing sits
  * in the top 32px of the middle 179pt, where the camera housing is.
@@ -20,20 +20,18 @@
 .shape path {
   transition: d 300ms var(--ease-out);
 }
-.open .shape path {
+.open .shape path,
+.captioned .shape path {
   transition: d 420ms var(--ease-expo);
 }
 
-/* Eyes: placed by --ex/--ey/--es (centre and scale), so they travel from the ear into the panel. */
+/* Eyes: centred on --ex/--ey, the left ear. They stay there, open or closed, with no position
+   transition: when the window resizes their coordinates jump with it and the eyes do not move on screen. */
 .eyes {
   position: absolute;
   top: 0;
   left: 0;
-  transform: translate(calc(var(--ex) - 50%), calc(var(--ey) - 50%)) scale(var(--es, 1));
-  transition: transform 300ms var(--ease-out);
-}
-.open .eyes {
-  transition: transform 460ms var(--ease-expo);
+  transform: translate(calc(var(--ex) - 50%), calc(var(--ey) - 50%));
 }
 .look {
   display: flex;
@@ -65,10 +63,6 @@
   height: 7px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  transition: opacity 160ms ease;
-}
-.open .dot {
-  opacity: 0;
 }
 .live {
   background: var(--color-live);
@@ -78,6 +72,56 @@
 }
 .fault {
   background: var(--color-fault);
+}
+
+/* Voice in the right ear: three bars. Listening, they follow the live microphone level (--level, 0-1,
+   about 30 updates a second); transcribing, they wave slowly; speaking, they wave fast. */
+.bars {
+  position: absolute;
+  top: var(--dy);
+  left: var(--dx);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+}
+.bars i {
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--color-ink);
+  transform: scaleY(0.3);
+}
+.listening i {
+  transform: scaleY(calc(0.25 + var(--level, 0) * 0.55));
+  transition: transform 60ms linear;
+}
+.listening i:nth-child(2) {
+  transform: scaleY(calc(0.3 + var(--level, 0) * 0.7));
+}
+
+/* The caption: what was heard, or why voice can't run. Below the camera housing, centred, two lines at most. */
+.caption {
+  position: absolute;
+  top: 42px;
+  right: 24px;
+  left: 24px;
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.captioned .caption {
+  opacity: 1;
+  transition: opacity 220ms ease 120ms;
 }
 
 /* The open panel's content: arrives after the outline has started to grow, leaves first. */
@@ -97,7 +141,7 @@
 .greeting {
   position: absolute;
   top: 46px;
-  left: 62px;
+  left: 20px;
   margin: 0;
   font-size: 17px;
   font-weight: 600;
@@ -178,6 +222,23 @@
     animation: fade-in 260ms ease 420ms backwards;
   }
 
+  /* Transcribing and speaking: the bars rise and fall out of step (listening follows the real level). */
+  .transcribing i,
+  .speaking i {
+    animation: wave 900ms var(--ease-in-out) infinite alternate;
+  }
+  .speaking i {
+    animation-duration: 320ms;
+  }
+  .transcribing i:nth-child(2),
+  .speaking i:nth-child(2) {
+    animation-delay: 160ms;
+  }
+  .transcribing i:nth-child(3),
+  .speaking i:nth-child(3) {
+    animation-delay: 320ms;
+  }
+
   /* A status change: the dot scales in and sends out one soft ring. Remounted per status, so it runs once. */
   .dot {
     animation: dot-in 420ms var(--ease-expo) 480ms backwards;
@@ -199,6 +260,15 @@
   }
   to {
     clip-path: inset(0);
+  }
+}
+
+@keyframes wave {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
   }
 }
 
@@ -231,7 +301,8 @@
   .shape path,
   .eyes,
   .look,
-  .eye {
+  .eye,
+  .caption {
     transition: none;
   }
 }
