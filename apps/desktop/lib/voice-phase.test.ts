@@ -16,7 +16,7 @@ const speaking = { type: "speaking", sampleRate: 24_000, samples: new Float32Arr
 
 describe("voicePhaseReducer", () => {
   test("a full turn: listen, transcribe, hear, speak, linger, idle", () => {
-    const heard = run([{ type: "listening" }, { type: "stopped" }, { type: "transcribing" }, { type: "heard", text: "hi" }]);
+    const heard = run([{ type: "listening", turn: 1 }, { type: "micLive" }, { type: "stopped" }, { type: "transcribing" }, { type: "heard", text: "hi" }]);
     expect(heard).toEqual({ phase: "heard", heard: "hi" });
     expect(holdMs(heard)).toBeNull(); // the caption waits for the reply, however slow Kokoro is
     const talking = voicePhaseReducer(heard, speaking);
@@ -27,16 +27,34 @@ describe("voicePhaseReducer", () => {
     expect(voicePhaseReducer(lingering, { type: "captionExpired" })).toEqual(VOICE_IDLE);
   });
 
-  test("stopped keeps showing listening until main says transcribing", () => {
-    expect(run([{ type: "listening" }, { type: "stopped" }])).toEqual({ phase: "listening" });
+  test("listening starts the microphone; only its first frame makes it live", () => {
+    const starting = run([{ type: "listening", turn: 1 }]);
+    expect(starting).toEqual({ phase: "starting" });
+    expect(voicePhaseReducer(starting, { type: "micLive" })).toEqual({ phase: "listening" });
+  });
+
+  test("micLive outside a starting turn changes nothing", () => {
+    expect(voicePhaseReducer(VOICE_IDLE, { type: "micLive" })).toEqual(VOICE_IDLE);
+    const heard = { phase: "heard", heard: "hi" } as const;
+    expect(voicePhaseReducer(heard, { type: "micLive" })).toEqual(heard);
+  });
+
+  test("status-changed never touches the phase", () => {
+    const listening = run([{ type: "listening", turn: 1 }, { type: "micLive" }]);
+    expect(voicePhaseReducer(listening, { type: "status-changed" })).toBe(listening);
+  });
+
+  test("stopped keeps showing the turn until main says transcribing", () => {
+    expect(run([{ type: "listening", turn: 1 }, { type: "micLive" }, { type: "stopped" }])).toEqual({ phase: "listening" });
+    expect(run([{ type: "listening", turn: 1 }, { type: "stopped" }])).toEqual({ phase: "starting" });
   });
 
   test("listening clears the previous caption", () => {
-    expect(run([{ type: "heard", text: "old" }, { type: "listening" }])).toEqual({ phase: "listening" });
+    expect(run([{ type: "heard", text: "old" }, { type: "listening", turn: 1 }])).toEqual({ phase: "starting" });
   });
 
   test("cancelled returns to idle", () => {
-    expect(run([{ type: "listening" }, { type: "cancelled" }])).toEqual(VOICE_IDLE);
+    expect(run([{ type: "listening", turn: 1 }, { type: "cancelled" }])).toEqual(VOICE_IDLE);
   });
 
   test("nothing-heard shows briefly then idles", () => {
@@ -56,11 +74,11 @@ describe("voicePhaseReducer", () => {
     expect(holdMs(down)).toBe(CAPTION_MS);
     expect(run([{ type: "stopped" }, { type: "nothing-heard" }, speaking], down)).toEqual(down);
     expect(voicePhaseReducer(down, { type: "captionExpired" })).toEqual(VOICE_IDLE);
-    expect(voicePhaseReducer(down, { type: "listening" })).toEqual({ phase: "listening" });
+    expect(voicePhaseReducer(down, { type: "listening", turn: 2 })).toEqual({ phase: "starting" });
   });
 
   test("stale timer and playback inputs do not disturb a new turn", () => {
-    const listening = run([{ type: "listening" }]);
+    const listening = run([{ type: "listening", turn: 1 }, { type: "micLive" }]);
     expect(run([{ type: "captionExpired" }, { type: "playbackEnded" }], listening)).toEqual(listening);
   });
 
@@ -68,5 +86,6 @@ describe("voicePhaseReducer", () => {
     expect(holdMs(VOICE_IDLE)).toBeNull();
     expect(holdMs({ phase: "speaking", heard: "hi" })).toBeNull();
     expect(holdMs({ phase: "listening" })).toBeNull();
+    expect(holdMs({ phase: "starting" })).toBeNull();
   });
 });

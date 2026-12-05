@@ -2,9 +2,10 @@
 // dist-electron/engine.cjs. Parakeet does speech-to-text, Kokoro does text-to-speech, all local.
 // @ts-expect-error -- sherpa-onnx-node ships no type declarations; narrowed to `Sherpa` below.
 import sherpaUntyped from "sherpa-onnx-node";
+import { readFileSync } from "node:fs";
 import {
   AF_HEART_SID,
-  speakable,
+  NOTHING_SPEAKABLE,
   ASR_SAMPLE_RATE,
   SPEAK_SPEED,
   errorMessage,
@@ -12,6 +13,7 @@ import {
   type EngineReply,
 } from "./engine-protocol";
 import { kokoroConfig, modelsInstalled, parakeetConfig, type ModelId } from "./models";
+import { toSpeech } from "./speakable";
 
 type Audio = { samples: Float32Array; sampleRate: number };
 interface OfflineStream {
@@ -34,10 +36,21 @@ export interface Sherpa {
 }
 export const sherpa = sherpaUntyped as Sherpa;
 
+/** The words Kokoro's lexicon knows: the first column of each line, lowercased. */
+export function loadLexicon(file: string): Set<string> {
+  const words = new Set<string>();
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    const word = line.slice(0, line.indexOf(" ")).toLowerCase();
+    if (word) words.add(word);
+  }
+  return words;
+}
+
 /** Loads each model on first use and keeps it. A failed load is retried on the next request. */
 export function createEngine(root: string | undefined, sh: Sherpa = sherpa) {
   let recognizer: OfflineRecognizer | undefined;
   let tts: OfflineTts | undefined;
+  let lexicon: Set<string> | undefined;
 
   // Checked first so a missing file is a clear error, not a native abort.
   const requireModel = (id: ModelId) => {
@@ -46,24 +59,32 @@ export function createEngine(root: string | undefined, sh: Sherpa = sherpa) {
     return root;
   };
 
-  function transcribe(samples: Float32Array): string {
+  function warm(): OfflineRecognizer {
     if (!recognizer) {
-      const config = parakeetConfig(requireModel("parakeet"));
+      const config = parakeetConfig(requireModel("parakeet")); // before touching sherpa
       recognizer = new sh.OfflineRecognizer(config);
     }
+    return recognizer;
+  }
+
+  function transcribe(samples: Float32Array): string {
+    const recognizer = warm();
     const stream = recognizer.createStream();
     stream.acceptWaveform({ sampleRate: ASR_SAMPLE_RATE, samples });
     recognizer.decode(stream);
     return recognizer.getResult(stream).text.trim();
   }
 
-  function speak(text: string): Audio {
-    if (!tts) {
-      const config = kokoroConfig(requireModel("kokoro"));
-      tts = new sh.OfflineTts(config);
-    }
+  function speak(original: string): Audio {
+    const config = kokoroConfig(requireModel("kokoro"));
+    lexicon ??= loadLexicon(config.model.kokoro.lexicon);
+    const text = toSpeech(original);
+    // Kokoro SIGSEGVs (killing this process) on text with no word it knows, e.g. "123" or "😀".
+    const words = text.toLowerCase().split(/[^\p{L}\p{M}'-]+/u).map((w) => w.replace(/^['-]+|['-]+$/g, ""));
+    if (!words.some((w) => lexicon?.has(w))) throw new Error(NOTHING_SPEAKABLE);
+    tts ??= new sh.OfflineTts(config);
     // Electron's V8 sandbox rejects external buffers ("External buffers are not allowed").
-    const { samples, sampleRate } = tts.generate({ text: speakable(text), sid: AF_HEART_SID, speed: SPEAK_SPEED, enableExternalBuffer: false });
+    const { samples, sampleRate } = tts.generate({ text, sid: AF_HEART_SID, speed: SPEAK_SPEED, enableExternalBuffer: false });
     return { samples, sampleRate };
   }
 
@@ -74,6 +95,10 @@ export function createEngine(root: string | undefined, sh: Sherpa = sherpa) {
     try {
       if (r.type === "transcribe" && r.samples instanceof Float32Array) {
         return { id, ok: true, text: transcribe(r.samples) };
+      }
+      if (r.type === "warm") {
+        warm();
+        return { id, ok: true };
       }
       if (r.type === "speak" && typeof r.text === "string" && r.text.trim()) {
         return { id, ok: true, ...speak(r.text) };

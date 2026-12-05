@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createEngine, sherpa, type Sherpa } from "./engine";
-import { ASR_SAMPLE_RATE, type EngineReply } from "./engine-protocol";
+import { ASR_SAMPLE_RATE, NOTHING_SPEAKABLE, type EngineReply } from "./engine-protocol";
 import { defaultUserDataDir, modelsInstalled, modelsRoot } from "./models";
 
 const root = modelsRoot(defaultUserDataDir(process.platform, process.env, os.homedir()));
@@ -36,6 +36,10 @@ describe("engine request handling (no models)", () => {
 
   test("keeps the request id on errors", () => {
     expect(engine.handle({ id: 7, type: "speak", text: 5 })).toMatchObject({ id: 7, ok: false });
+  });
+
+  test("warm without models is a clear error", () => {
+    expect(engine.handle({ id: 9, type: "warm" })).toMatchObject({ id: 9, ok: false, error: expect.stringContaining("not installed") });
   });
 
   test("missing models are a clear error, not a crash", () => {
@@ -89,4 +93,43 @@ describe.skipIf(!haveModels)(`engine with real models (${root})`, () => {
     expect(text).toMatch(/can'?t|cannot/);
     expect(text).toContain("later build");
   }, 60_000);
+
+  /** What Parakeet hears when Kokoro says `text`. */
+  function roundTrip(text: string): string {
+    const spoken = audioOf(engine.handle({ id: 10, type: "speak", text }));
+    const samples = new sherpa.LinearResampler(spoken.sampleRate, ASR_SAMPLE_RATE).flush(spoken.samples);
+    return textOf(engine.handle({ id: 11, type: "transcribe", samples })).toLowerCase();
+  }
+
+  // Kokoro skips digits: "It is 3 PM" used to come out as "It is PM".
+  test("numbers are spoken: 3 PM", () => {
+    expect(roundTrip("It is 3 PM")).toMatch(/\b(3|three)\b/);
+  }, 60_000);
+
+  test("numbers are spoken: 10:30", () => {
+    expect(roundTrip("Meeting at 10:30")).toMatch(/\b(10|ten)\b/);
+  }, 60_000);
+
+  test("warm loads Parakeet and replies ok with no payload", () => {
+    expect(createEngine(root).handle({ id: 12, type: "warm" })).toEqual({ id: 12, ok: true });
+  }, 60_000);
+
+  // Text with no known word used to SIGSEGV the whole process (exit 139): "123", "😀", "xyzzyq".
+  // Run in-process on purpose: a segfault kills the test runner.
+  const hostile = [
+    "123", "😀", "xyzzyq", "!!!", "...", "???", "-", "—", "#", "$$$", "%", "&", "@", "+", "/", "*", "~", "^", "`", "|", "\\",
+    "<>", "{}", "[]", "()", "'", '""', "✅", "😀😀😀 🎉", "🇮🇳", "∞", "½", "²", "١٢٣", "\u200b", "\u0000", "e\u0301",
+    "नमस्ते", "こんにちは", "你好", "Привет", "مرحبا", "hello नमस्ते", "hello 你好 world", "qwrtp zzzkx",
+    "a".repeat(500), "x".repeat(1000), "supercalifragilisticexpialidocious", "a ".repeat(150),
+    "1e10", "0x1F", "3.14159265358979", "99999999999999999999999", "-0", "1/2/3/4/5", "$5.99", "#1 🚀 v2.0.1-beta",
+    "The quick brown fox jumps over the lazy dog. ".repeat(7).slice(0, 300),
+  ];
+  test(`${hostile.length} hostile strings: audio or "${NOTHING_SPEAKABLE}", never a crash`, () => {
+    expect(hostile.length).toBeGreaterThanOrEqual(30);
+    for (const text of hostile) {
+      const reply = engine.handle({ id: 13, type: "speak", text });
+      if (reply.ok) expect("samples" in reply && reply.samples.length > 0).toBe(true);
+      else expect({ text, error: reply.error }).toEqual({ text, error: NOTHING_SPEAKABLE });
+    }
+  }, 300_000);
 });

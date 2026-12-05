@@ -12,6 +12,7 @@
     "start": "bun run --filter @desktop-agent/desktop start",
     "lint": "bun run --filter @desktop-agent/desktop lint",
     "smoke": "bun run --filter @desktop-agent/desktop smoke",
+    "smoke:voice": "bun run --filter @desktop-agent/desktop smoke:voice",
     "voice:models": "bun run --filter @desktop-agent/desktop voice:models",
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test"

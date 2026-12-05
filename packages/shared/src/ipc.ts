@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { VoiceEvent, VoiceStatus } from "./voice";
+import type { VoiceAccessRequest, VoiceEvent, VoiceStatus } from "./voice";
 
 export { IPC_CHANNELS } from "./channels";
 
@@ -25,10 +25,14 @@ export type DesktopApi = {
   onNotchOpenRequested(listener: () => void): () => void;
   /** Calls `listener` with each voice event (hold-to-talk turn); returns an unsubscribe. */
   onVoiceEvent(listener: (event: VoiceEvent) => void): () => void;
-  /** Sends one chunk of 16 kHz mono microphone audio (see VoiceAudioChunkSchema). */
-  sendVoiceAudio(chunk: Float32Array): void;
-  /** Tells main the microphone stopped and all audio was sent; main then transcribes. */
-  endVoiceAudio(): Promise<void>;
+  /** Sends one chunk of 16 kHz mono microphone audio for `turn` (see VoiceAudioChunkSchema). */
+  sendVoiceAudio(turn: number, chunk: Float32Array): void;
+  /** Tells main the microphone stopped and all of `turn`'s audio was sent; main then transcribes. */
+  endVoiceAudio(turn: number): Promise<void>;
+  /** The renderer could not capture `turn` (microphone lost or refused): main ends the turn and resets the key. */
+  cancelVoice(turn: number): Promise<void>;
+  /** Opens macOS's Accessibility prompt (hold-to-talk) or the microphone privacy settings. */
+  requestVoiceAccess(request: VoiceAccessRequest): Promise<void>;
 };
 
 /** Validates data arriving over IPC; the renderer is untrusted, so main calls this before any handler logic. */

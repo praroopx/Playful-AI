@@ -1,10 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { SpeechEngine, type EngineChild } from "./engine-client";
-import { modelsRootFromArgv, type EngineReply, type EngineRequest } from "./engine-protocol";
+import { ENGINE_PAUSED, modelsRootFromArgv, type EngineReply, type EngineRequest } from "./engine-protocol";
 
 class FakeChild extends EventEmitter implements EngineChild {
   sent: EngineRequest[] = [];
+  stdout = new PassThrough();
+  stderr = new PassThrough();
   killed = false;
   postMessage(message: EngineRequest) {
     this.sent.push(message);
@@ -22,10 +25,12 @@ class FakeChild extends EventEmitter implements EngineChild {
 function setup(timeoutMs?: number) {
   const children: FakeChild[] = [];
   const forks: { entryPath: string; args: string[] }[] = [];
+  const clock = { t: 0 };
   const engine = new SpeechEngine({
     entryPath: "/app/engine.cjs",
     modelsRoot: "/models",
     timeoutMs,
+    now: () => clock.t,
     fork: (entryPath, args) => {
       forks.push({ entryPath, args });
       const child = new FakeChild();
@@ -33,7 +38,7 @@ function setup(timeoutMs?: number) {
       return child;
     },
   });
-  return { engine, children, forks };
+  return { engine, children, forks, clock };
 }
 
 describe("SpeechEngine", () => {
@@ -114,5 +119,75 @@ describe("SpeechEngine", () => {
     engine.dispose();
     expect(children[0].killed).toBe(true);
     await expect(a).rejects.toThrow();
+  });
+
+  test("warm asks the engine to load and resolves on a bare ok", async () => {
+    const { engine, children } = setup();
+    const p = engine.warm();
+    expect(children[0].sent[0]).toMatchObject({ type: "warm" });
+    children[0].reply({ id: children[0].sent[0].id, ok: true });
+    expect(await p).toBeUndefined();
+  });
+
+  /** Forks a child at `at` seconds and crashes it. */
+  function crashAt(s: ReturnType<typeof setup>, at: number) {
+    s.clock.t = at * 1000;
+    void s.engine.warm().catch(() => {});
+    s.children.at(-1)!.emit("exit", 139);
+  }
+
+  test("three crashes within 60 s pause the engine for 60 s, then it forks again", async () => {
+    const s = setup();
+    crashAt(s, 0);
+    crashAt(s, 10);
+    crashAt(s, 20);
+    expect(s.children).toHaveLength(3);
+
+    s.clock.t = 79_000;
+    await expect(s.engine.transcribe(new Float32Array(1))).rejects.toThrow(ENGINE_PAUSED);
+    expect(s.children).toHaveLength(3);
+
+    s.clock.t = 81_000;
+    void s.engine.warm();
+    expect(s.children).toHaveLength(4);
+  });
+
+  test("crashes spread over more than 60 s do not pause", () => {
+    const s = setup();
+    crashAt(s, 0);
+    crashAt(s, 1);
+    crashAt(s, 62);
+    void s.engine.warm();
+    expect(s.children).toHaveLength(4);
+  });
+
+  test("timeouts and dispose are not crashes", async () => {
+    const s = setup(5);
+    for (let i = 0; i < 3; i++) await s.engine.warm().catch(() => {});
+    s.engine.dispose();
+    void s.engine.warm().catch(() => {});
+    s.engine.dispose();
+    void s.engine.warm().catch(() => {});
+    expect(s.children).toHaveLength(5);
+  });
+
+  describe("utility process output", () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    afterEach(() => {
+      log.mockClear();
+      warn.mockClear();
+    });
+
+    test("stdout lines go to console.log, stderr lines to console.warn, prefixed", async () => {
+      const { engine, children } = setup();
+      void engine.warm();
+      children[0].stdout.write("loaded\npart");
+      children[0].stdout.end("ial\n");
+      children[0].stderr.end("OOV word skipped\n");
+      await Bun.sleep(5);
+      expect(log.mock.calls).toEqual([["[speech] loaded"], ["[speech] partial"]]);
+      expect(warn.mock.calls).toEqual([["[speech] OOV word skipped"]]);
+    });
   });
 });

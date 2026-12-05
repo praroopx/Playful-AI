@@ -22,22 +22,30 @@ export const VoiceAudioChunkSchema = z
   .refine((a) => a.length > 0 && a.length <= MAX_CHUNK_SAMPLES, `chunk must hold 1-${MAX_CHUNK_SAMPLES} samples`)
   .refine((a) => a.every((s) => Number.isFinite(s) && s >= -1 && s <= 1), "samples must be finite and within [-1, 1]");
 
+/** Every hold-to-talk turn gets a new id from main ("listening"); audio and requests name the turn they belong to. */
+export const VoiceTurnSchema = z.number().int().positive();
+
+/** What the renderer may ask main to open for voice: two fixed actions, never a URL. */
+export const VoiceAccessRequestSchema = z.enum(["accessibility", "microphone-settings"]);
+export type VoiceAccessRequest = z.infer<typeof VoiceAccessRequestSchema>;
+
 /** Text to speak: non-empty, bounded. */
 export const SpeakTextSchema = z.string().trim().min(1).max(MAX_SPEAK_CHARS);
 
 /** Why voice cannot run right now; each has an honest message in the UI. */
-export type VoiceUnavailableReason = "models-missing" | "microphone-denied" | "engine-error";
+export type VoiceUnavailableReason = "models-missing" | "microphone-denied" | "microphone-lost" | "engine-error";
 
 /** Main → renderer: everything the pill needs to show and do for one hold-to-talk turn. */
 export type VoiceEvent =
-  | { type: "listening" } // hold started: start the microphone
+  | { type: "listening"; turn: number } // hold started: start the microphone and tag its audio with `turn`
   | { type: "stopped" } // hold released: stop the microphone, flush, then call endVoiceAudio()
   | { type: "cancelled" } // hold too short or interrupted: stop and discard
   | { type: "transcribing" }
   | { type: "heard"; text: string }
   | { type: "nothing-heard" }
   | { type: "speaking"; sampleRate: number; samples: Float32Array } // play this
-  | { type: "unavailable"; reason: VoiceUnavailableReason; detail?: string };
+  | { type: "unavailable"; reason: VoiceUnavailableReason; detail?: string }
+  | { type: "status-changed" }; // getVoiceStatus() has a new answer (say, hold mode after Accessibility was granted)
 
 /** How voice is set up on this machine. */
 export const VoiceStatusSchema = z.object({

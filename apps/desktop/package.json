@@ -14,6 +14,7 @@
     "start": "electron .",
     "lint": "eslint .",
     "smoke": "bun scripts/smoke.ts",
+    "smoke:voice": "bun scripts/smoke-voice.ts",
     "typecheck": "bun check"
   },
   "dependencies": {

@@ -2,11 +2,14 @@ import {
   AppInfoSchema,
   IPC_CHANNELS,
   NotchModeSchema,
+  VoiceAccessRequestSchema,
   VoiceAudioChunkSchema,
   VoiceStatusSchema,
+  VoiceTurnSchema,
   parseInput,
   type AppInfo,
   type NotchMode,
+  type VoiceAccessRequest,
   type VoiceStatus,
 } from "@desktop-agent/shared";
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
@@ -17,10 +20,14 @@ type Handlers = {
   voiceStatus(): VoiceStatus;
   /** Size the notch window for the closed pill, the voice caption or the open panel. */
   setNotchMode(mode: NotchMode): void;
-  /** One validated chunk of 16 kHz microphone audio. */
-  voiceAudio(chunk: Float32Array): void;
-  /** The renderer sent its last chunk; resolves once the turn is transcribed. */
-  voiceAudioEnd(): Promise<void>;
+  /** One validated chunk of 16 kHz microphone audio for `turn`. */
+  voiceAudio(turn: number, chunk: Float32Array): void;
+  /** The renderer sent `turn`'s last chunk; resolves once the turn is transcribed. */
+  voiceAudioEnd(turn: number): Promise<void>;
+  /** The renderer could not capture `turn`; end it. */
+  voiceCancel(turn: number): void;
+  /** Open the Accessibility prompt or the microphone privacy settings. */
+  voiceRequestAccess(request: VoiceAccessRequest): void;
 };
 
 /**
@@ -54,15 +61,26 @@ export function registerIpcHandlers(appOrigin: string, handlers: Handlers): void
   });
 
   // Fire-and-forget, so a bad chunk is dropped (with a log line) instead of throwing back to the page.
-  ipcMain.on(IPC_CHANNELS.voiceAudio, (event, value: unknown) => {
+  ipcMain.on(IPC_CHANNELS.voiceAudio, (event, turn: unknown, value: unknown) => {
     if (!trusted(event)) return;
+    const id = VoiceTurnSchema.safeParse(turn);
     const chunk = VoiceAudioChunkSchema.safeParse(value);
-    if (chunk.success) handlers.voiceAudio(chunk.data);
+    if (id.success && chunk.success) handlers.voiceAudio(id.data, chunk.data);
     else console.warn("dropped an invalid voice audio chunk");
   });
 
-  ipcMain.handle(IPC_CHANNELS.voiceAudioEnd, (event) => {
+  ipcMain.handle(IPC_CHANNELS.voiceAudioEnd, (event, turn: unknown) => {
     assertTrusted(event);
-    return handlers.voiceAudioEnd();
+    return handlers.voiceAudioEnd(parseInput(VoiceTurnSchema, turn));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.voiceCancel, (event, turn: unknown) => {
+    assertTrusted(event);
+    handlers.voiceCancel(parseInput(VoiceTurnSchema, turn));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.voiceRequestAccess, (event, request: unknown) => {
+    assertTrusted(event);
+    handlers.voiceRequestAccess(parseInput(VoiceAccessRequestSchema, request));
   });
 }

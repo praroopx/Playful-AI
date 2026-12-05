@@ -16,10 +16,13 @@ if (!process.argv.includes("--no-build")) await $`bun run build`.cwd(appDir);
 
 // A separate profile, so a running dev copy's single-instance lock and data are left alone.
 const profile = mkdtempSync(path.join(tmpdir(), "playful-smoke-"));
-const electron = Bun.spawn(["bunx", "electron", ".", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`], {
+const MAIN_PORT = 9334;
+const electron = Bun.spawn(["bunx", "electron", `--inspect=${MAIN_PORT}`, ".", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`], {
   cwd: appDir,
   stdout: "ignore",
   stderr: "ignore",
+  // A shell that exports PLAYFUL_E2E must not switch the voice test hook on here.
+  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "PLAYFUL_E2E")),
 });
 const done = (code: number) => {
   electron.kill();
@@ -140,8 +143,8 @@ check("getAppInfo returns the app's identity", info?.name === "Playful AI" && in
 check("status dot reads Connected", (await run("document.querySelector('[role=status]').textContent")) === "Playful AI: Connected");
 const apiKeys = await run<string[]>("Object.keys(window.api).sort()");
 check(
-  "window.api exposes only the seven bridge methods",
-  JSON.stringify(apiKeys) === '["endVoiceAudio","getAppInfo","getVoiceStatus","onNotchOpenRequested","onVoiceEvent","sendVoiceAudio","setNotchMode"]',
+  "window.api exposes only the nine bridge methods",
+  JSON.stringify(apiKeys) === '["cancelVoice","endVoiceAudio","getAppInfo","getVoiceStatus","onNotchOpenRequested","onVoiceEvent","requestVoiceAccess","sendVoiceAudio","setNotchMode"]',
   apiKeys,
 );
 // `registered` is false when another copy (say, a dev run) already holds the shortcut, so only its shape is checked.
@@ -160,9 +163,13 @@ const rejected = await run<string>("window.api.setNotchMode({ width: 9999 }).the
 check("a window size from the page is rejected", typeof rejected === "string" && rejected.includes("Invalid IPC input"), rejected);
 const closed = await run<{ w: number }>(sizeAfter("closed"));
 check("closing shrinks the window back to the pill", closed?.w === 260, closed);
-const ended = await run<string>("window.api.endVoiceAudio().then(() => 'ok', (e) => String(e.message))");
+const ended = await run<string>("window.api.endVoiceAudio(1).then(() => 'ok', (e) => String(e.message))");
 check("ending audio with no voice turn open is a harmless no-op", ended === "ok", ended);
-check("sending bad audio does not throw in the page", (await run("(window.api.sendVoiceAudio(new Float32Array([9])), 'sent')")) === "sent");
+const badTurn = await run<string>("window.api.cancelVoice(-1).then(() => 'accepted', (e) => String(e.message))");
+check("a bad voice turn id is rejected", typeof badTurn === "string" && badTurn.includes("Invalid IPC input"), badTurn);
+const badAccess = await run<string>("window.api.requestVoiceAccess('https://example.com').then(() => 'accepted', (e) => String(e.message))");
+check("voice access requests only accept the two fixed actions", typeof badAccess === "string" && badAccess.includes("Invalid IPC input"), badAccess);
+check("sending bad audio does not throw in the page", (await run("(window.api.sendVoiceAudio(1, new Float32Array([9])), 'sent')")) === "sent");
 check("no Node.js in the renderer", (await run("typeof require + typeof process")) === "undefinedundefined");
 
 const csp = await run<string | null>("fetch('/').then((r) => r.headers.get('content-security-policy'))");
@@ -191,6 +198,31 @@ const mic = await run("navigator.permissions.query({ name: 'microphone' }).then(
 check("microphone permission is allowed for the app (hold-to-talk)", mic === "granted" || mic === "prompt", mic);
 
 check("no console errors or CSP violations while loading", loadProblems.length === 0, loadProblems);
+
+// The voice end-to-end hook (scripts/smoke-voice.ts) must not exist in a normal run.
+// Any failure reaching main's inspector fails this check instead of throwing past done() and leaving Electron running.
+const hook = await (async () => {
+  try {
+    const mainTarget = ((await (await fetch(`http://127.0.0.1:${MAIN_PORT}/json/list`)).json()) as { webSocketDebuggerUrl: string }[])[0];
+    const mainSocket = new WebSocket(mainTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      mainSocket.onopen = resolve;
+      mainSocket.onerror = reject;
+    });
+    const value = await Promise.race([
+      new Promise<unknown>((resolve) => {
+        mainSocket.onmessage = (m) => resolve(JSON.parse(String(m.data)).result?.result?.value);
+        mainSocket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "typeof globalThis.__playfulVoiceE2E", returnByValue: true } }));
+      }),
+      Bun.sleep(10_000).then(() => "timed out"),
+    ]);
+    mainSocket.close();
+    return value;
+  } catch (error) {
+    return `could not reach main: ${(error as Error).message}`;
+  }
+})();
+check("the voice test hook is absent without PLAYFUL_E2E", hook === "undefined", hook);
 
 ws.close();
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll production checks passed.");

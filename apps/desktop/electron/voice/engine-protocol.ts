@@ -2,9 +2,12 @@
 
 export type EngineRequest =
   | { id: number; type: "transcribe"; samples: Float32Array }
-  | { id: number; type: "speak"; text: string };
+  | { id: number; type: "speak"; text: string }
+  /** Loads Parakeet now so the next transcribe skips the load. */
+  | { id: number; type: "warm" };
 
 export type EngineReply =
+  | { id: number; ok: true }
   | { id: number; ok: true; text: string }
   | { id: number; ok: true; samples: Float32Array; sampleRate: number }
   | { id: number; ok: false; error: string };
@@ -33,7 +36,8 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Kokoro's lexicon spells words with straight quotes; a curly "can’t" is skipped as unknown, which can flip a sentence's meaning. */
-export function speakable(text: string): string {
-  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
-}
+/** `speak` error when the text has no word Kokoro knows (Kokoro would SIGSEGV on it). Show the caption, play no audio. */
+export const NOTHING_SPEAKABLE = "nothing speakable";
+
+/** Requests reject with this while the engine sits out a crash loop. */
+export const ENGINE_PAUSED = "Speech engine paused after repeated crashes";

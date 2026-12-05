@@ -1,8 +1,9 @@
-import { app, globalShortcut, systemPreferences } from "electron";
-import { type UiohookKeyboardEvent, UiohookKey, uIOhook } from "uiohook-napi";
+import electron from "electron"; // default import: resolved lazily, so Bun tests can load this file
 import { type HoldInput, type HoldState, IDLE, step } from "./hold-state";
 
 const ACCELERATOR = "Alt+Space"; // Option + Space on a Mac
+/** How far apart the shortcut and the hook's own Space press may land and still be one press (measured: 3 ms). */
+const MATCH_MS = 100;
 
 export interface PushToTalkHandlers {
   onStart(): void;
@@ -15,8 +16,68 @@ export interface PushToTalk {
   /** False when another app already owns Alt+Space. */
   registered: boolean;
   /** "hold" needs key-release events from uiohook; "toggle" is the fallback (press to start, press to stop). */
-  mode: "hold" | "toggle";
+  readonly mode: "hold" | "toggle";
+  /** The app ended the turn (30 s cap, models missing, microphone lost): free the key. */
+  sessionEnded(): void;
+  /**
+   * Re-checks Accessibility and switches between hold and toggle; true when the mode changed. Does
+   * nothing while the answer is unchanged, so a turn in progress is never reset. `force` (after sleep or
+   * unlock) always re-creates the hook and frees the key, because a release during sleep is lost.
+   */
+  restart(options?: { force?: boolean }): boolean;
+  /** Opens macOS's Accessibility prompt (only from an explicit user action); returns whether already trusted. */
+  requestAccess(): boolean;
   dispose(): void;
+}
+
+type KeyEvent = { keycode: number; altKey: boolean };
+type KeyListener = (event: KeyEvent) => void;
+
+/** Everything from Electron and uiohook this module touches, so tests can fake it. */
+export type PushToTalkDeps = {
+  platform: NodeJS.Platform;
+  keys: { Space: number; Alt: number; AltRight: number };
+  now(): number;
+  /** setTimeout, injectable for tests. */
+  later(run: () => void, ms: number): void;
+  /** systemPreferences.isTrustedAccessibilityClient; `true` opens macOS's prompt. */
+  isTrusted(prompt: boolean): boolean;
+  register(accelerator: string, callback: () => void): boolean;
+  unregister(accelerator: string): void;
+  hook: {
+    on(event: "keydown" | "keyup", listener: KeyListener): void;
+    off(event: "keydown" | "keyup", listener: KeyListener): void;
+    start(): void;
+    stop(): void;
+  };
+  /** Runs `listener` when the app quits; returns a function that removes it. */
+  onQuit(listener: () => void): () => void;
+};
+
+function electronDeps(): PushToTalkDeps {
+  // Loaded here, not at the top, so Bun tests never load Electron or the native hook.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { uIOhook, UiohookKey } = require("uiohook-napi") as typeof import("uiohook-napi");
+  const { app, globalShortcut, systemPreferences } = electron;
+  return {
+    platform: process.platform,
+    keys: { Space: UiohookKey.Space, Alt: UiohookKey.Alt, AltRight: UiohookKey.AltRight },
+    now: Date.now,
+    later: (run, ms) => void setTimeout(run, ms),
+    isTrusted: (prompt) => process.platform !== "darwin" || systemPreferences.isTrustedAccessibilityClient(prompt),
+    register: (accelerator, callback) => globalShortcut.register(accelerator, callback),
+    unregister: (accelerator) => globalShortcut.unregister(accelerator),
+    hook: uIOhook as unknown as PushToTalkDeps["hook"],
+    onQuit: (listener) => {
+      app.on("will-quit", listener);
+      return () => app.off("will-quit", listener);
+    },
+  };
+}
+
+/** Option + Space hold-to-talk with real Electron and uiohook. */
+export function startPushToTalk(handlers: PushToTalkHandlers): PushToTalk {
+  return createPushToTalk(handlers, electronDeps());
 }
 
 /**
@@ -24,7 +85,7 @@ export interface PushToTalk {
  * the frontmost app (a Mac would type a non-breaking space). Key-release comes from the uiohook global
  * hook, which on macOS needs Accessibility; without it (or if the hook fails) this falls back to toggle.
  */
-export function startPushToTalk(handlers: PushToTalkHandlers): PushToTalk {
+export function createPushToTalk(handlers: PushToTalkHandlers, deps: PushToTalkDeps): PushToTalk {
   let state: HoldState = IDLE;
   const feed = (input: HoldInput) => {
     const next = step(state, input);
@@ -34,32 +95,58 @@ export function startPushToTalk(handlers: PushToTalkHandlers): PushToTalk {
     else if (next.output === "cancel") handlers.onCancel();
   };
 
-  const onKeyDown = (e: UiohookKeyboardEvent) => {
-    if (e.keycode === UiohookKey.Space) feed({ type: "spaceDown", altHeld: e.altKey, time: Date.now() });
+  let lastSpaceDown = -Infinity;
+  const onKeyDown: KeyListener = (e) => {
+    if (e.keycode !== deps.keys.Space) return;
+    lastSpaceDown = deps.now();
+    feed({ type: "spaceDown", altHeld: e.altKey, time: lastSpaceDown });
   };
-  const onKeyUp = (e: UiohookKeyboardEvent) => {
-    if (e.keycode === UiohookKey.Space) feed({ type: "spaceUp", time: Date.now() });
-    else if (e.keycode === UiohookKey.Alt || e.keycode === UiohookKey.AltRight) feed({ type: "altUp", time: Date.now() });
+  let lastAltUp = -Infinity;
+  const onKeyUp: KeyListener = (e) => {
+    if (e.keycode === deps.keys.Space) feed({ type: "spaceUp", time: deps.now() });
+    else if (e.keycode === deps.keys.Alt || e.keycode === deps.keys.AltRight) {
+      lastAltUp = deps.now();
+      feed({ type: "altUp", time: lastAltUp });
+    }
   };
 
-  let mode: PushToTalk["mode"] = "toggle";
-  // Never pass true here: that opens macOS's Accessibility prompt. See requestAccessibility().
-  if (process.platform !== "darwin" || systemPreferences.isTrustedAccessibilityClient(false)) {
+  let hooked = false;
+  const startHook = (): boolean => {
+    // Never pass true here: that opens macOS's Accessibility prompt. See requestAccess().
+    if (deps.platform === "darwin" && !deps.isTrusted(false)) return false;
     try {
-      uIOhook.on("keydown", onKeyDown);
-      uIOhook.on("keyup", onKeyUp);
-      uIOhook.start();
-      mode = "hold";
+      deps.hook.on("keydown", onKeyDown);
+      deps.hook.on("keyup", onKeyUp);
+      deps.hook.start();
+      return (hooked = true);
     } catch (error) {
       console.warn("uiohook failed to start; voice key falls back to toggle mode", error);
-      uIOhook.off("keydown", onKeyDown);
-      uIOhook.off("keyup", onKeyUp);
+      deps.hook.off("keydown", onKeyDown);
+      deps.hook.off("keyup", onKeyUp);
+      return false;
     }
-  }
+  };
+  const stopHook = () => {
+    if (!hooked) return;
+    hooked = false;
+    deps.hook.off("keydown", onKeyDown);
+    deps.hook.off("keyup", onKeyUp);
+    deps.hook.stop();
+  };
 
-  // In hold mode the shortcut only swallows the keystroke; uiohook drives the state.
-  const registered = globalShortcut.register(ACCELERATOR, () => {
-    if (mode === "toggle") feed({ type: "shortcutPressed", time: Date.now() });
+  startHook();
+  // In hold mode the shortcut swallows the keystroke and uiohook drives the state, except under macOS
+  // Secure Input (a password field has focus): the hook then misses Space but the shortcut still fires and
+  // the Option release still arrives (measured 2026-12-05), so the shortcut alone starts the hold.
+  const registered = deps.register(ACCELERATOR, () => {
+    if (!hooked) return feed({ type: "shortcutPressed", time: deps.now() });
+    const firedAt = deps.now();
+    deps.later(() => {
+      if (!hooked || lastSpaceDown >= firedAt - MATCH_MS) return; // the hook saw this press
+      if (lastAltUp >= firedAt) return; // a tap, already released: starting now would record with no key held
+      console.warn("voice key: the shortcut fired without a key event (Secure Input?); holding until Option is released");
+      feed({ type: "shortcutWithoutKey", time: deps.now() });
+    }, MATCH_MS);
   });
   if (!registered) console.warn(`voice shortcut ${ACCELERATOR} is taken by another app`);
 
@@ -67,23 +154,29 @@ export function startPushToTalk(handlers: PushToTalkHandlers): PushToTalk {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    app.off("will-quit", dispose);
-    if (registered) globalShortcut.unregister(ACCELERATOR);
-    if (mode === "hold") {
-      uIOhook.off("keydown", onKeyDown);
-      uIOhook.off("keyup", onKeyUp);
-      uIOhook.stop();
-    }
+    removeQuit();
+    if (registered) deps.unregister(ACCELERATOR);
+    stopHook();
   };
-  app.on("will-quit", dispose);
+  const removeQuit = deps.onQuit(dispose);
 
-  return { accelerator: ACCELERATOR, registered, mode, dispose };
-}
-
-/**
- * Opens macOS's Accessibility prompt (needed for hold mode). Call only from an explicit user action.
- * Returns whether the app is already trusted; a grant takes effect after startPushToTalk is called again.
- */
-export function requestAccessibility(): boolean {
-  return process.platform !== "darwin" || systemPreferences.isTrustedAccessibilityClient(true);
+  return {
+    accelerator: ACCELERATOR,
+    registered,
+    get mode() {
+      return hooked ? "hold" : "toggle";
+    },
+    sessionEnded: () => feed({ type: "sessionEnded", time: deps.now() }),
+    restart: ({ force = false } = {}) => {
+      if (disposed) return false;
+      const was = hooked;
+      const canHook = deps.platform !== "darwin" || deps.isTrusted(false);
+      if (!force && canHook === was) return false;
+      stopHook();
+      state = IDLE;
+      return startHook() !== was;
+    },
+    requestAccess: () => deps.isTrusted(true),
+    dispose,
+  };
 }

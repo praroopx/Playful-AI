@@ -18,7 +18,7 @@ How Playful AI is put together, why, and what has been verified. For setup and c
 │ electron/voice/engine.ts   Parakeet (speech → text), Kokoro (text → speech)       │
 └───────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────┴──────── preload (sandboxed, CommonJS, about 1 KB) ─────────────────┐
-│ electron/preload.ts   contextBridge.exposeInMainWorld("api", { 7 methods })      │
+│ electron/preload.ts   contextBridge.exposeInMainWorld("api", { 9 methods })      │
 └──────────────▲────────────────────────────────────────────────────────────────────┘
                │ window.api.getAppInfo()                 (type: DesktopApi)
 ┌──────────────┴──────── renderer (Next.js static export, no Node.js) ─────────────┐
@@ -58,7 +58,7 @@ The Electron code is bundled by `bun build` into `dist-electron/main.cjs`, `prel
 | Layer | Setting | Where |
 | --- | --- | --- |
 | Window | `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, plus `app.enableSandbox()` | `electron/window.ts`, `electron/main.ts` |
-| Bridge | the renderer gets only the seven `window.api` methods, never `ipcRenderer`; the event object is never passed through | `electron/preload.ts` |
+| Bridge | the renderer gets only the nine `window.api` methods, never `ipcRenderer`; the event object is never passed through | `electron/preload.ts` |
 | IPC | every handler rejects a sender whose frame origin is not the app's own (`isAllowedOrigin`); inputs go through `parseInput(schema, value)` | `electron/ipc.ts`, `packages/shared/src/ipc.ts` |
 | Navigation | `window.open` denied; `will-navigate` and `will-redirect` to another origin cancelled; `<webview>` blocked | `electron/window.ts` |
 | Permissions | every permission request and check is denied (camera, notifications, …) except the **microphone, audio only, for the app's own origin** (hold-to-talk). On macOS, main also asks the OS once with `systemPreferences.askForMediaAccess("microphone")` | `hardenSession()` in `electron/window.ts`, `microphoneAllowed()` in `electron/main.ts` |
@@ -77,7 +77,7 @@ default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-
 
 ## IPC
 
-The bridge has seven methods (`DesktopApi`), each with its own channel:
+The bridge has nine methods (`DesktopApi`), each with its own channel:
 
 | Method | Channel | Direction | Validation |
 | --- | --- | --- | --- |
@@ -85,9 +85,11 @@ The bridge has seven methods (`DesktopApi`), each with its own channel:
 | `getVoiceStatus(): Promise<VoiceStatus>` | `voice:get-status` | renderer → main | output checked with `VoiceStatusSchema` (`accelerator`, `registered`, `mode` hold or toggle, `models` ready or missing) |
 | `setNotchMode(mode)` | `notch:set-mode` | renderer → main | input must pass `NotchModeSchema` (`closed`, `caption` or `open`), so the page can never ask for an arbitrary window size |
 | `onNotchOpenRequested(listener)` | `notch:open-requested` | main → renderer | the Dock asked the panel to open; no payload, and the preload never passes the event object through |
-| `onVoiceEvent(listener)` | `voice:event` | main → renderer | one `VoiceEvent`: `listening`, `stopped`, `cancelled`, `transcribing`, `heard`, `nothing-heard`, `speaking` (with audio) or `unavailable` (with a reason) |
-| `sendVoiceAudio(chunk)` | `voice:audio` | renderer → main, fire and forget | each chunk must pass `VoiceAudioChunkSchema`: a `Float32Array` of 1 to 8,000 samples (half a second at 16 kHz), every sample finite and within [-1, 1]. A bad chunk is dropped and logged; chunks outside an open voice turn are ignored; one turn holds at most 30 s (480,000 samples) and main stops listening itself at that cap |
-| `endVoiceAudio(): Promise<void>` | `voice:audio-end` | renderer → main | no input; does nothing unless a turn was just stopped |
+| `onVoiceEvent(listener)` | `voice:event` | main → renderer | one `VoiceEvent`: `listening` (with the new turn id), `stopped`, `cancelled`, `transcribing`, `heard`, `nothing-heard`, `speaking` (with audio), `unavailable` (with a reason) or `status-changed` (re-read `getVoiceStatus`) |
+| `sendVoiceAudio(turn, chunk)` | `voice:audio` | renderer → main, fire and forget | `turn` must pass `VoiceTurnSchema` (a positive whole number) and each chunk `VoiceAudioChunkSchema`: a `Float32Array` of 1 to 8,000 samples (half a second at 16 kHz), every sample finite and within [-1, 1]. A bad chunk is dropped and logged; a chunk for any turn but the current one is ignored; one turn holds at most 30 s (480,000 samples) and main stops listening itself at that cap |
+| `endVoiceAudio(turn): Promise<void>` | `voice:audio-end` | renderer → main | `turn` checked; does nothing unless that turn was just stopped |
+| `cancelVoice(turn): Promise<void>` | `voice:cancel` | renderer → main | `turn` checked; the renderer lost or could not open the microphone: main ends the turn and frees the key |
+| `requestVoiceAccess(request): Promise<void>` | `voice:request-access` | renderer → main | must pass `VoiceAccessRequestSchema`: `"accessibility"` (macOS prompt, then main switches to hold mode once granted) or `"microphone-settings"` (opens a URL fixed in main; the page never sends a URL) |
 
 On the renderer side, `getDesktopApi()` (`lib/desktop-api.ts`) is the only code that touches `window.api` and returns `null` outside Electron; `loadAppInfo()` (`lib/app-info.ts`) turns the call into `loading | ready | unavailable | error` and never throws.
 
@@ -99,7 +101,7 @@ On the renderer side, `getDesktopApi()` (`lib/desktop-api.ts`) is the only code 
 4. Add the method to the preload's `api` object in `apps/desktop/electron/preload.ts`.
 5. Add it to `fakeDesktopApi()` in `apps/desktop/lib/fake-desktop-api.ts`.
 6. Write tests for the schema and any renderer logic.
-7. Update the smoke test's `window.api exposes only the seven bridge methods` check in `apps/desktop/scripts/smoke.ts`.
+7. Update the smoke test's `window.api exposes only the nine bridge methods` check in `apps/desktop/scripts/smoke.ts`.
 
 ## The notch window and cross-platform design
 
@@ -116,27 +118,28 @@ On the renderer side, `getDesktopApi()` (`lib/desktop-api.ts`) is the only code 
 
 ## Voice
 
-Hold Option + Space, talk, let go. The pill shows live level bars while listening, a slow wave while it works out what you said, the words as a caption, then a spoken reply. Today the reply is always the honest "I can’t do tasks yet. My hands arrive in a later build.": nothing is acted on, and no text is sent anywhere. A later task will send the transcript (text only) to Groq.
+Hold Option + Space, talk, let go. The bars appear flat while the microphone opens, follow your voice once it is live, the words as a caption, then a spoken reply. Today the reply is always the honest "I can’t do tasks yet. My hands arrive in a later build.": nothing is acted on, and no text is sent anywhere. A later task will send the transcript (text only) to Groq.
 
 ### One turn
 
 ```
-hold ⌥ Space ─▶ push-to-talk.ts ─▶ session.start() ─▶ "listening" ─▶ renderer opens the mic
+hold ⌥ Space ─▶ push-to-talk.ts ─▶ session.start() ─▶ engine.warm() (Parakeet loads while you talk)
+                                                 └▶ "listening" {turn} ─▶ renderer opens the mic
                                                                       AudioWorklet → 16 kHz chunks
-                                                    ◀─ sendVoiceAudio(chunk) ─┘ (validated, ≤ 30 s)
-release      ─▶ session.stop()  ─▶ "stopped"   ─▶ renderer closes the mic, sends the last chunk,
-                                                    calls endVoiceAudio()
+                                                    ◀─ sendVoiceAudio(turn, chunk) ─┘ (validated, ≤ 30 s)
+release      ─▶ session.stop()  ─▶ "stopped"   ─▶ renderer records 250 ms more, closes the mic,
+                                                    sends the last chunk, calls endVoiceAudio(turn)
                 session.end()   ─▶ "transcribing" ─▶ utility process: Parakeet ─▶ "heard" (caption)
                                 ─▶ Kokoro reply (made once, then reused) ─▶ "speaking" ─▶ renderer plays it
 ```
 
 | Piece | File | Notes |
 | --- | --- | --- |
-| Shortcut | `electron/voice/push-to-talk.ts`, `hold-state.ts` | `globalShortcut` always registers Alt+Space, so the keystroke never reaches the frontmost app. Key **release** comes from the `uiohook-napi` global keyboard hook. Releasing either key stops; a hold under 250 ms is a cancelled tap; key auto-repeat is ignored. On macOS the hook needs **Accessibility** permission; without it the app falls back to **toggle** mode (press to start, press again to stop) and the panel says so. The pure rules in `hold-state.ts` are unit-tested. |
-| Session | `electron/voice/session.ts` | One turn at a time, no `electron` import, unit-tested. Checks models and the microphone, collects audio only while a turn is open, caps it at 30 s, drops results from an older turn, and turns engine errors into `unavailable: engine-error`. Under a quarter second of audio is "nothing heard" without running the model. |
-| Engine | `electron/voice/engine.ts` (utility process), `engine-client.ts` (main) | Started on first use; loads each model once. Every request has a 30 s limit; a timeout or crash rejects the pending requests and the next request starts a fresh process. |
+| Shortcut | `electron/voice/push-to-talk.ts`, `hold-state.ts` | `globalShortcut` always registers Alt+Space, so the keystroke never reaches the frontmost app. Key **release** comes from the `uiohook-napi` global keyboard hook. Releasing either key stops; a hold under 250 ms is a cancelled tap; key auto-repeat is ignored. On macOS the hook needs **Accessibility** permission; without it the app falls back to **toggle** mode (press to start, press again to stop) and the panel offers "Enable hold-to-talk", which opens macOS's prompt; main then checks every 2 s for 2 minutes and switches to hold mode without a restart. When the app ends a turn itself (30 s cap, models missing, microphone lost) the key is reset, so the next press starts a turn; keys still held cannot restart it by auto-repeat. After sleep or unlock the hook is restarted and any open turn dropped. **Secure Input** (a password field has focus): the hook misses Space, so when the shortcut fires with no matching Space press within 100 ms the hold starts anyway and ends on the Option release, which still arrives; a tap released before that check starts nothing. Electron, uiohook and the permission check are injected, so all of this is unit-tested. |
+| Session | `electron/voice/session.ts` | One turn at a time, no `electron` import, unit-tested. Every turn has an id; audio and ends for any other turn are dropped. Warms the speech model when a turn starts, checks models and the microphone, caps a turn at 30 s, drops results from an older turn, and turns engine errors into `unavailable: engine-error`. Under a quarter second of audio is "nothing heard" without running the model. |
+| Engine | `electron/voice/engine.ts` (utility process), `engine-client.ts` (main), `speakable.ts` | Started on first use; loads each model once; `warm` loads Parakeet early. Every request has a 30 s limit; a timeout or crash rejects the pending requests and the next request starts a fresh process; **3 crashes within 60 s pause it for 60 s**. Its stdout and stderr are forwarded to main's log as `[speech]`. Before Kokoro, `toSpeech()` turns numbers, times and symbols into words and drops emoji (the caption keeps the original text); a text with no word Kokoro knows is never sent to it. |
 | Models | `electron/voice/models.ts`, `scripts/voice-models.ts`, `voice-models.lock.json` | Pinned Hugging Face commits, a SHA-256 for every file, installed under `<userData>/models` (outside the app). |
-| Renderer | `hooks/use-voice.ts`, `lib/pcm.ts`, `lib/voice-phase.ts`, `lib/voice-copy.ts`, `public/pcm-capture.worklet.js` | The microphone is open only between `listening` and `stopped`/`cancelled`, and closed on unmount. A new hold stops a reply that is still playing. |
+| Renderer | `lib/voice-controller.ts` (capture and playback, unit-tested with fakes), `hooks/use-voice.ts`, `lib/pcm.ts`, `lib/voice-phase.ts`, `lib/voice-copy.ts`, `public/pcm-capture.worklet.js` | The microphone is open only from `listening` until 250 ms after `stopped` (or at once on `cancelled`), and closed on unmount. The bars sit flat ("starting") until the first audio frame arrives. If the microphone track ends mid-turn or cannot open, the renderer calls `cancelVoice` and shows why. A new hold stops a reply that is still playing. With the panel open, the voice result shows in its hint line. |
 
 ### Models
 
@@ -146,11 +149,13 @@ release      ─▶ session.stop()  ─▶ "stopped"   ─▶ renderer closes th
 | Hugging Face repo @ revision | `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` @ `84b478d` | `csukuangfj/kokoro-multi-lang-v1_0` @ `f7b96bb` |
 | Size on disk | 661 MB | 359 MB |
 | Licence | CC-BY-4.0 (credit in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)) | Apache-2.0 |
-| Speed on this Mac (M2 MacBook Air) | first use 1.4 s (load + 1.6 s clip), then about 0.1–0.2 s per utterance | first use about 2.4 s for the 3.3 s reply; reused after that |
+| Speed on this Mac (M2 MacBook Air) | load about 1.2 s, now done while you talk (warm-up); then about 0.1 s per utterance (110 ms round trip from main for a 1.9 s clip) | first use about 2.4 s for the 3.3 s reply; reused after that |
 
 - Install them with `bun run voice:models` (about 1 GB, verified file by file; a second run only re-checks, in under a second). Without them the pill says "Voice models aren’t installed".
 - **English only.** Parakeet v2 is an English model. Hindi, Hinglish and other languages are **not supported**.
 - **No streaming transcription.** The level bars are live, but the words are transcribed after you let go.
+- **Release to transcript, measured end to end** (`bun run smoke:voice`, 10 turns): **425–508 ms**, of which 250 ms is the deliberate tail. Before warm-up the first turn took 1.8 s.
+- **Short commands work.** One-word commands are only 0.28–0.46 s of voice ("Stop", "Yes", "No", "Hi"), so there is no minimum length beyond a quarter second and no loudness gate: Parakeet already returns nothing for silence and for noise from −70 to −45 dBFS. Its one false word ("Yeah.") came from a word cut in half, which the live-mic cue and the 250 ms tail address. Some single words are misheard ("Open" → "Orbits", "No" → "North" from `say`); see the [voice testing checklist](voice-testing.md).
 - **Kokoro is full precision on purpose.** The int8 build sounded rough to the user and was slower here (4.5 s vs 2.7 s for the same 6 s sentence); the user chose fp32 on 2026-12-05.
 - sherpa-onnx 2.x ignores Kokoro's `dataDir`/`lang`, so `espeak-ng-data` is not downloaded; the lexicon decides the language.
 - The two models use about 1.1 GB of memory in the utility process once both are loaded.
@@ -164,12 +169,13 @@ release      ─▶ session.stop()  ─▶ "stopped"   ─▶ renderer closes th
 
 | Command | What it covers |
 | --- | --- |
-| `bun test` | 165 tests in 20 files: security helpers, the `app://` resolver (POSIX and Windows rules), notch placement (closed, caption, open), the notch outline, the open/close state machine, shortcut labels, the IPC and voice contracts, the hold-to-talk rules, the voice session, the engine client (fake process), model pins and checksums, PCM helpers, the pill's voice phases and wording, and **model-backed engine tests** (macOS `say` → Parakeet, Kokoro output, Kokoro → Parakeet round trips including the reply sentence). The model-backed tests skip when the models are not installed. |
+| `bun test` | 279 tests in 23 files: security helpers, the `app://` resolver (POSIX and Windows rules), notch placement (closed, caption, open), the notch outline, the open/close state machine, shortcut labels, the IPC and voice contracts, the hold-to-talk rules (including Secure Input and app-ended turns), push-to-talk with faked Electron and uiohook, the voice session (turn ids, warm-up, key reset), the access watcher, the engine client (fake process: warm-up, crash-loop pause, log forwarding), text-to-speech normalisation, model pins and checksums, PCM helpers, the voice controller (faked microphone, clock and audio), the pill's voice phases and wording, and **model-backed engine tests** (macOS `say` → Parakeet, Kokoro output, round trips for the reply, "3 PM" and "10:30", and 59 hostile strings that once crashed Kokoro). The model-backed tests skip when the models are not installed. |
 | `bun run typecheck` | `bun check` in each workspace. |
 | `bun run lint` | ESLint 9 with `eslint-config-next` (core web vitals and TypeScript). |
 | `bun run smoke` | Builds, launches the production app with a throwaway `--user-data-dir` and a local debug port (9333), and checks it through the Chrome DevTools Protocol. |
+| `bun run smoke:voice` | One real voice turn per run, with no human: the production build with Chromium's fake microphone fed a WAV that `say` makes at test time. A test-only hook in main (unpackaged + `PLAYFUL_E2E=1`, reached only through main's `--inspect` port) starts and stops the turn. Checks the transcript, the 400 × 92 caption window, the spoken reply and that every microphone track is released, and prints release-to-transcript latency. The fake microphone needs `--disable-features=AudioServiceSandbox` (test runs only: Chromium's sandboxed audio process cannot read the file). Skips when the models or `say` are missing. |
 
-The 27 smoke checks: loads over `app://`; pill is 260 px wide and menu-bar tall; pill sits at the top centre; `getAppInfo` returns the app's identity; the status line reads Connected; `window.api` exposes only its seven methods; voice status has the right shape; opening grows the window to 400 × 156; the caption sizes it to 400 × 92; a window size sent from the page is rejected; closing shrinks it back to the pill; ending audio with no turn open is a no-op; sending bad audio does not throw in the page; no Node.js in the renderer; responses carry the CSP; the CSP never allows eval; `eval` is blocked; path traversal gets 404 and leaks nothing; an unknown route gets Next's 404 page with status 404; bundled scripts load (200); the microphone worklet is served as JavaScript; it loads into a 16 kHz AudioContext under the CSP; `window.open` is blocked; navigation to other sites is blocked; the camera permission is denied; the microphone permission is allowed; no console errors or CSP violations while loading.
+The 30 smoke checks: loads over `app://`; pill is 260 px wide and menu-bar tall; pill sits at the top centre; `getAppInfo` returns the app's identity; the status line reads Connected; `window.api` exposes only its nine methods; voice status has the right shape; opening grows the window to 400 × 156; the caption sizes it to 400 × 92; a window size sent from the page is rejected; closing shrinks it back to the pill; ending audio with no turn open is a no-op; a bad turn id is rejected; voice access requests only accept the two fixed actions; sending bad audio does not throw in the page; no Node.js in the renderer; responses carry the CSP; the CSP never allows eval; `eval` is blocked; path traversal gets 404 and leaks nothing; an unknown route gets Next's 404 page with status 404; bundled scripts load (200); the microphone worklet is served as JavaScript; it loads into a 16 kHz AudioContext under the CSP; `window.open` is blocked; navigation to other sites is blocked; the camera permission is denied; the microphone permission is allowed; no console errors or CSP violations while loading; the voice test hook is absent without `PLAYFUL_E2E`.
 
 The smoke test evaluates with DevTools' `allowUnsafeEvalBlockedByCSP` turned **off**. The protocol's default lifts the CSP's eval block for code DevTools injects, which once made `eval` look allowed when it was not. Every DevTools call has a 10-second limit, and the connection retries, so a stuck step fails with its name instead of hanging.
 
@@ -196,6 +202,8 @@ The smoke test evaluates with DevTools' `allowUnsafeEvalBlockedByCSP` turned **o
 | Hold-to-talk keys (synthesised with uiohook) | ✓ hold mode chosen (`registered: true`); start on hold, stop on release; a 100 ms tap gives `listening` then `cancelled` and the window stays 260 × 33 with the panel closed. Toggle mode (Accessibility forced off) starts on one press |
 | Full voice turns in the production app (`say` played while the keys were held) | ✓ `listening` 80 ms after the hold; after release, `transcribing` → `heard` in 140–180 ms; Kokoro reply follows; the caption shows under the notch (screenshot). The test machine used earphones, so the mic only caught leakage: 2 of 5 turns transcribed exactly, 2 were wrong, 1 was "nothing heard". These runs prove the pipeline, not accuracy |
 | Real voice (the user, 2026-12-05) | ✓ the user held Option + Space, spoke and confirmed it works with the fp32 Kokoro voice |
+| `bun run smoke:voice`, 5 runs in a row (Task 8) | ✓ 10 of 10 turns heard "Turn on the kitchen lights", showed the caption, played the reply and released the microphone; release → transcript 425–508 ms |
+| Secure Input spike (Task 8, synthesized keys, real push-to-talk code in Electron) | ✓ normal hold: start/stop; 900 ms hold with Secure Input on: start 100 ms late, stop on Option release; 100 ms tap with Secure Input on: nothing; normal hold afterwards: start/stop. Confirmed by the user with a real keyboard in Terminal's Secure Keyboard Entry on 2026-12-05 (the app log shows the fallback starting twice, no errors) |
 
 ### macOS, documented for later (not performed)
 
@@ -227,11 +235,11 @@ These are **known issues**, not features. None is fixed yet.
 - **Option + Space is taken from every app** while Playful AI runs (on a Mac it normally types a non-breaking space). It is not changeable yet.
 - Asking for a task, typed or spoken, gets an honest "I can’t do tasks yet" reply; tasks are not stored or sent anywhere.
 - **Voice is English only** and is transcribed after release, not while you talk.
-- **Kokoro crashes on text it cannot pronounce at all** (for example only an emoji or an unknown word; a sherpa-onnx 2.0.3 bug). The crash is contained in the utility process, which restarts on the next request (1.5–2 s). The only text spoken today is the fixed reply. Typographic quotes are turned into plain ones before speaking, because Kokoro skipped "can’t" and said "I do tasks yet".
+- **Kokoro (sherpa-onnx 2.0.3) crashes on text with no word it knows and silently skips digits.** Since Task 8 the engine turns numbers into words and never sends Kokoro a text without a known word, so "123", "😀" and "xyzzyq" no longer crash it and "3 PM" is spoken. Not handled yet: currency ("$5" is read as "five"), fractions ("1/2" is "one slash two"), and dates, which are read as written ("12/05" → "twelve slash oh five") because month and day order is ambiguous. A crash that still happens is contained in the utility process.
 - **Licences to settle before distribution:** `uiohook-napi` (MIT) compiles in `libuiohook`, which is **LGPL-3.0-or-later**; and Parakeet's CC-BY-4.0 needs visible credit in the shipped app, not only in the repo.
 - The renderer now imports runtime values (sample rate, the reply text) from `@desktop-agent/shared`, so Zod is in the renderer bundle.
 - The status dot tells its states apart by colour alone. A screen-reader line carries the status as text; a visible non-colour cue should come with the ears' real functions.
-- The pill has no controls yet, so there is nothing to click and no keyboard focus.
+- The closed pill has no controls; the open panel has the task box and, when needed, the "Enable hold-to-talk" or "Open microphone settings" text buttons.
 - There is no packaged app, auto-update or code signing.
 
 ## Decisions log
@@ -256,4 +264,8 @@ These are **known issues**, not features. None is fixed yet.
 | Models in `<userData>/models`, pinned and checksummed | The user's rule: exact revisions, SHA-256 checks, stored outside the install directory. |
 | The fixed reply is synthesised once and reused | It never changes yet; this removes the 2–3 s Kokoro wait after the first turn. |
 | The voice shortcut is fixed for now | Making it changeable was not part of Task 7. |
+| No minimum utterance length beyond 0.25 s and no loudness gate (Task 8) | Measured: real one-word commands are 0.28–0.46 s of voice, and Parakeet returns nothing for silence and noise at every level tried. The user asked not to reject short commands blindly. |
+| Keep the microphone closed between turns | Opening it takes 175–354 ms, but keeping it open would leave macOS's microphone indicator on; instead the bars only move once it is live, and recording continues 250 ms after release. |
+| The Secure Input fallback starts only from a real Option + Space press | The user asked for proof before it shipped: a macOS spike showed the shortcut and the Option release still arrive under Secure Input while the hook misses Space, and caught a released tap starting a recording, which the code now prevents. |
+| A test-only hook in main for `smoke:voice` | Needed to drive a turn without a keyboard; it exists only unpackaged with `PLAYFUL_E2E=1`, is reachable only through main's `--inspect` port, and `bun run smoke` checks it is absent otherwise. |
 | The smoke test uses its own `--user-data-dir` | A running copy's single-instance lock and data are left alone. |

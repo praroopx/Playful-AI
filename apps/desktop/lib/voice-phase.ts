@@ -5,7 +5,8 @@ export const CAPTION_MS = 4000;
 /** How long "nothing heard" shows before the pill rests. */
 export const NOTHING_HEARD_MS = 1500;
 
-export type VoicePhase = "idle" | "listening" | "transcribing" | "heard" | "nothing-heard" | "speaking" | "unavailable";
+/** "starting": main said listening but the microphone has not delivered a frame yet; "listening": it has. */
+export type VoicePhase = "idle" | "starting" | "listening" | "transcribing" | "heard" | "nothing-heard" | "speaking" | "unavailable";
 
 export interface VoicePhaseState {
   phase: VoicePhase;
@@ -16,16 +17,21 @@ export interface VoicePhaseState {
   replied?: boolean;
 }
 
-export type VoicePhaseInput = VoiceEvent | { type: "playbackEnded" } | { type: "captionExpired" };
+/** Main's events plus the controller's own: the first microphone frame, playback end, caption timeout. */
+export type VoicePhaseInput = VoiceEvent | { type: "micLive" } | { type: "playbackEnded" } | { type: "captionExpired" };
 
 export const VOICE_IDLE: VoicePhaseState = { phase: "idle" };
 
 /** What the pill shows for each voice event, playback end and caption timeout. */
 export function voicePhaseReducer(state: VoicePhaseState, input: VoicePhaseInput): VoicePhaseState {
-  if (input.type === "listening") return { phase: "listening" };
+  if (input.type === "listening") return { phase: "starting" };
   if (input.type === "unavailable") return { phase: "unavailable", reason: input.reason };
   if (state.phase === "unavailable") return input.type === "captionExpired" ? VOICE_IDLE : state; // until it has been read
   switch (input.type) {
+    case "micLive":
+      return state.phase === "starting" ? { phase: "listening" } : state;
+    case "status-changed":
+      return state;
     case "stopped":
       return state; // keep "listening" until main says transcribing
     case "cancelled":

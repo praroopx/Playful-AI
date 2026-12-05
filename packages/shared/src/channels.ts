@@ -16,4 +16,8 @@ export const IPC_CHANNELS = {
   voiceAudio: "voice:audio",
   /** renderer → main: the microphone is stopped and every chunk was sent; transcribe now. */
   voiceAudioEnd: "voice:audio-end",
+  /** renderer → main: the microphone failed during a turn; end it. */
+  voiceCancel: "voice:cancel",
+  /** renderer → main: open the Accessibility prompt or the microphone privacy settings. */
+  voiceRequestAccess: "voice:request-access",
 } as const;

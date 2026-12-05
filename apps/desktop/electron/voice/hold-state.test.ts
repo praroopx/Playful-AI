@@ -120,3 +120,45 @@ describe("toggle mode", () => {
     expect(run([{ type: "shortcutPressed", time: 10 }], { kind: "holding", since: 0 }).outputs).toEqual([null]);
   });
 });
+
+describe("when the app ends the turn itself (30 s cap, models missing, microphone lost)", () => {
+  test("toggle mode: the next press starts a new turn instead of stopping a turn that is already over", () => {
+    const { outputs, state } = run([{ type: "shortcutPressed", time: 0 }, { type: "sessionEnded", time: 30_000 }, { type: "shortcutPressed", time: 31_000 }]);
+    expect(outputs).toEqual(["start", null, "start"]);
+    expect(state).toEqual({ kind: "toggled-on" });
+  });
+
+  test("hold mode: keys still held cannot restart it (no auto-repeat restart); releasing frees the key", () => {
+    const { outputs, state } = run([
+      { type: "spaceDown", altHeld: true, time: 0 },
+      { type: "sessionEnded", time: 30_000 },
+      { type: "spaceDown", altHeld: true, time: 30_050 }, // auto-repeat while still held
+      { type: "spaceUp", time: 31_000 },
+      { type: "altUp", time: 31_010 },
+      { type: "spaceDown", altHeld: true, time: 32_000 },
+    ]);
+    expect(outputs).toEqual(["start", null, null, null, null, "start"]);
+    expect(state).toEqual({ kind: "holding", since: 32_000 });
+  });
+
+  test("ending while idle changes nothing", () => {
+    expect(run([{ type: "sessionEnded", time: 0 }]).state).toEqual(IDLE);
+  });
+});
+
+describe("Secure Input (a password field has focus): the key hook misses Space but the shortcut and the Option release still arrive", () => {
+  test("the shortcut alone starts a hold, and releasing Option stops it", () => {
+    const { outputs, state } = run([
+      { type: "shortcutWithoutKey", time: 0 },
+      { type: "altUp", time: 900 },
+    ]);
+    expect(outputs).toEqual(["start", "stop"]);
+    expect(state).toEqual(IDLE);
+  });
+
+  test("it never starts while a turn is already open or the key is spent", () => {
+    expect(run([{ type: "shortcutWithoutKey", time: 5 }], { kind: "holding", since: 0 }).outputs).toEqual([null]);
+    expect(run([{ type: "shortcutWithoutKey", time: 5 }], { kind: "spent" }).outputs).toEqual([null]);
+    expect(run([{ type: "shortcutWithoutKey", time: 5 }], { kind: "toggled-on" }).outputs).toEqual([null]);
+  });
+});

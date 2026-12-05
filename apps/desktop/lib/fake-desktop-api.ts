@@ -17,6 +17,8 @@ export function fakeDesktopApi(overrides: Partial<DesktopApi> = {}): DesktopApi 
     onVoiceEvent: () => () => {},
     sendVoiceAudio: () => {},
     endVoiceAudio: async () => {},
+    cancelVoice: async () => {},
+    requestVoiceAccess: async () => {},
     ...overrides,
   };
 }

@@ -1,11 +1,12 @@
 import { IPC_CHANNELS } from "@desktop-agent/shared/channels";
 import type { VoiceEvent } from "@desktop-agent/shared";
-import { app, BrowserWindow, screen, session, systemPreferences } from "electron";
+import { app, BrowserWindow, powerMonitor, screen, session, shell, systemPreferences } from "electron";
 import path from "node:path";
 import { registerIpcHandlers } from "./ipc";
 import type { NotchMode } from "./notch-layout";
 import { APP_SCHEME, handleAppProtocol, registerAppScheme } from "./protocol";
 import { getStartUrl, originOf } from "./security";
+import { MICROPHONE_SETTINGS_URL, watchUntil } from "./voice/access";
 import { SpeechEngine } from "./voice/engine-client";
 import { modelsInstalled, modelsRoot } from "./voice/models";
 import { startPushToTalk } from "./voice/push-to-talk";
@@ -57,12 +58,15 @@ if (!app.requestSingleInstanceLock()) {
     const models = modelsRoot(app.getPath("userData"));
     const modelsReady = () => Object.values(modelsInstalled(models)).every(Boolean);
     const engine = new SpeechEngine({ entryPath: path.join(app.getAppPath(), "dist-electron", "engine.cjs"), modelsRoot: models });
+    const sendVoice = (event: VoiceEvent) => notchWindow?.webContents.send(IPC_CHANNELS.voiceEvent, event);
     const voice = new VoiceSession({
-      send: (event: VoiceEvent) => notchWindow?.webContents.send(IPC_CHANNELS.voiceEvent, event),
+      send: sendVoice,
+      endedByApp: () => pushToTalk.sessionEnded(),
       modelsReady,
       microphoneAllowed,
       transcribe: (samples) => engine.transcribe(samples),
       speak: (text) => engine.speak(text),
+      warm: () => void engine.warm().catch(() => {}), // a failure shows up on the transcribe that follows
     });
     // Option + Space only ever talks; it never opens the panel or takes focus.
     const pushToTalk = startPushToTalk({
@@ -70,10 +74,40 @@ if (!app.requestSingleInstanceLock()) {
       onStop: () => voice.stop(),
       onCancel: () => voice.cancel(),
     });
+    // Test hook for scripts/smoke-voice.ts, reachable only through main's --inspect port. A packaged app,
+    // or any run without PLAYFUL_E2E=1, never has it (scripts/smoke.ts checks it is absent).
+    if (!app.isPackaged && process.env.PLAYFUL_E2E === "1") {
+      Object.assign(globalThis, { __playfulVoiceE2E: { start: () => voice.start(), stop: () => voice.stop() } });
+    }
+
+    // After sleep or a locked screen the key hook may have stopped getting events, and a key release
+    // during sleep is lost: drop any open turn and restart the hook. (Not verified on a real sleep yet.)
+    const rehook = () => {
+      voice.cancel();
+      if (pushToTalk.restart({ force: true })) sendVoice({ type: "status-changed" });
+    };
+    powerMonitor.on("resume", rehook);
+    powerMonitor.on("unlock-screen", rehook);
+
+    let accessWatch: { cancel(): void } | null = null;
     app.on("will-quit", () => {
+      accessWatch?.cancel();
       pushToTalk.dispose();
       engine.dispose();
     });
+
+    /** "Enable hold-to-talk": macOS's prompt, then switch to hold mode as soon as the box is ticked. */
+    const requestAccessibility = () => {
+      if (pushToTalk.mode === "hold") return; // already granted: nothing to ask or watch
+      accessWatch?.cancel();
+      const switched = () => {
+        if (!pushToTalk.restart()) return false;
+        sendVoice({ type: "status-changed" });
+        return true;
+      };
+      if (pushToTalk.requestAccess() && switched()) return;
+      accessWatch = watchUntil(switched, { everyMs: 2000, forMs: 120_000 });
+    };
 
     registerIpcHandlers(appOrigin, {
       voiceStatus: () => ({
@@ -86,8 +120,14 @@ if (!app.requestSingleInstanceLock()) {
         mode = next;
         if (notchWindow) placeNotchWindow(notchWindow, mode);
       },
-      voiceAudio: (chunk) => voice.addAudio(chunk),
-      voiceAudioEnd: () => voice.end(),
+      voiceAudio: (turn, chunk) => voice.addAudio(turn, chunk),
+      voiceAudioEnd: (turn) => voice.end(turn),
+      voiceCancel: (turn) => voice.cancelVoice(turn),
+      voiceRequestAccess: (request) => {
+        if (request === "accessibility") return requestAccessibility();
+        const url = MICROPHONE_SETTINGS_URL[process.platform];
+        if (url) void shell.openExternal(url);
+      },
     });
     openWindow();
 

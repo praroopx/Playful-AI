@@ -47,8 +47,9 @@ Run these from the repository root.
 | `bun run dev` | Starts Next.js on `localhost:3000`, builds the Electron code, then opens the app pointed at the dev server. Ctrl+C stops both. |
 | `bun run build` | Builds the renderer into `apps/desktop/out/` (static export) and the Electron code into `apps/desktop/dist-electron/`. |
 | `bun run start` | Runs the production build: Electron serves `out/` over `app://desktop/`. Run `bun run build` first. |
-| `bun run smoke` | Builds, launches the production app in a throwaway profile and runs 27 security and behaviour checks. `-- --no-build` skips the build. |
+| `bun run smoke` | Builds, launches the production app in a throwaway profile and runs 30 security and behaviour checks. `-- --no-build` skips the build. |
 | `bun run voice:models` | Downloads and verifies the voice models (see above). |
+| `bun run smoke:voice` | One real voice turn per run through a fake microphone (macOS `say`), checking the transcript, caption, reply and that the mic is released. Needs the models. |
 | `bun test` | All unit tests (Bun's test runner). |
 | `bun run typecheck` | Type checks every workspace with `bun check`. |
 | `bun run lint` | ESLint on the desktop app. |
@@ -84,6 +85,7 @@ docs/                         architecture, feature checklist, implementation pl
 - [apps/desktop/PRODUCT.md](apps/desktop/PRODUCT.md): who it is for and the product principles.
 - [docs/Features.md](docs/Features.md): the feature checklist.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): credits and licences for the voice models and native libraries.
+- [docs/voice-testing.md](docs/voice-testing.md): the hands-on voice checklist (real microphones, Secure Input, sleep, Windows).
 
 ## Troubleshooting
 

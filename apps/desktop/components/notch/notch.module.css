@@ -199,18 +199,46 @@
   box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24);
 }
 
+/* One line, never two: a long transcript ends in an ellipsis so the text button stays in view. */
 .hint {
   position: absolute;
   top: 126px;
   right: 20px;
   left: 20px;
+  display: flex;
+  gap: 8px;
   margin: 0;
   color: var(--color-ink-muted);
   font-size: 12px;
   line-height: 18px;
+  white-space: nowrap;
+}
+.hint > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .reply {
   color: var(--color-ink);
+}
+/* "Enable hold-to-talk" / "Open microphone settings": a text button in Eye White, underlined so it reads as one.
+   Focus uses the global :focus-visible ring. */
+.action {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--color-ink-faint);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.action:hover {
+  text-decoration-color: currentColor;
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -16,8 +16,10 @@ const api: DesktopApi = {
   setNotchMode: (mode) => ipcRenderer.invoke(IPC_CHANNELS.setNotchMode, mode),
   onNotchOpenRequested: (listener) => subscribe(IPC_CHANNELS.notchOpenRequested, () => listener()),
   onVoiceEvent: (listener) => subscribe<VoiceEvent>(IPC_CHANNELS.voiceEvent, listener),
-  sendVoiceAudio: (chunk) => ipcRenderer.send(IPC_CHANNELS.voiceAudio, chunk),
-  endVoiceAudio: () => ipcRenderer.invoke(IPC_CHANNELS.voiceAudioEnd),
+  sendVoiceAudio: (turn, chunk) => ipcRenderer.send(IPC_CHANNELS.voiceAudio, turn, chunk),
+  endVoiceAudio: (turn) => ipcRenderer.invoke(IPC_CHANNELS.voiceAudioEnd, turn),
+  cancelVoice: (turn) => ipcRenderer.invoke(IPC_CHANNELS.voiceCancel, turn),
+  requestVoiceAccess: (request) => ipcRenderer.invoke(IPC_CHANNELS.voiceRequestAccess, request),
 };
 
 contextBridge.exposeInMainWorld("api", api);

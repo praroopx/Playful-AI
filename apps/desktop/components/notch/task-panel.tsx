@@ -1,15 +1,16 @@
 "use client";
 
-import { NOT_YET_REPLY } from "@desktop-agent/shared";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { getDesktopApi } from "@/lib/desktop-api";
+import { panelLine, type PanelLineInput } from "@/lib/voice-copy";
 import styles from "./notch.module.css";
 
 type TaskPanelProps = {
   open: boolean;
   /** The voice shortcut as the OS writes it ("⌥ Space"); null until the main process answers. */
   shortcutLabel: string | null;
-  /** How to use voice right now (lib/voice-copy.ts). */
-  hint: string;
+  /** What the line under the task box is made from (lib/voice-copy.ts panelLine); the panel adds whether a task was typed. */
+  line: Omit<PanelLineInput, "replied">;
   /** Changes each time the Dock asks for the task box to take focus. */
   focusRequests: number;
   onAsk: () => void;
@@ -26,8 +27,8 @@ function MicIcon() {
   );
 }
 
-/** The open panel: greeting, voice shortcut, task box, and one line under it. */
-export function TaskPanel({ open, shortcutLabel, hint, focusRequests, onAsk, onFocus, onBlur }: TaskPanelProps) {
+/** The open panel: greeting, voice shortcut, task box, and one line under it (with at most one text button). */
+export function TaskPanel({ open, shortcutLabel, line, focusRequests, onAsk, onFocus, onBlur }: TaskPanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const [task, setTask] = useState("");
   const [replied, setReplied] = useState(false);
@@ -43,6 +44,8 @@ export function TaskPanel({ open, shortcutLabel, hint, focusRequests, onAsk, onF
     setReplied(true);
     onAsk();
   };
+
+  const { text, strong, action } = panelLine({ ...line, replied });
 
   return (
     <section className={styles.panel} aria-label="Playful AI" aria-hidden={!open} inert={!open}>
@@ -68,9 +71,18 @@ export function TaskPanel({ open, shortcutLabel, hint, focusRequests, onAsk, onF
           spellCheck={false}
         />
       </form>
-      <p className={`${styles.hint} ${replied ? styles.reply : ""}`} role="status">
-        {replied ? NOT_YET_REPLY : hint}
-      </p>
+      <div className={`${styles.hint} ${strong ? styles.reply : ""}`}>
+        <span role="status">{text}</span>
+        {action && (
+          <button
+            type="button"
+            className={styles.action}
+            onClick={() => void getDesktopApi()?.requestVoiceAccess(action.request).catch(() => {})}
+          >
+            {action.label}
+          </button>
+        )}
+      </div>
     </section>
   );
 }
