@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zod";
 
 /**
  * What the brain asks the desktop to do. Provider-neutral: any brain (Groq today) produces these, and the

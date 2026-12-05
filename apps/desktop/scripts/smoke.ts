@@ -120,7 +120,11 @@ const run = async <T = unknown>(expression: string): Promise<T> => {
 await send("Runtime.enable");
 await send("Log.enable");
 await send("Page.enable");
-await run("addEventListener('securitypolicyviolation', (e) => console.error('CSP violation:', e.violatedDirective, e.blockedURI, (e.sourceFile || '?') + ':' + e.lineNumber + ':' + e.columnNumber, e.sample || ''))");
+// Installed before the reloaded document's own scripts run: a listener added to the current page dies with
+// it on reload, and Chromium logs no console message for a blocked eval, so a load-time one went unseen.
+await send("Page.addScriptToEvaluateOnNewDocument", {
+  source: "addEventListener('securitypolicyviolation', (e) => console.error('CSP violation:', e.violatedDirective, e.blockedURI, (e.sourceFile || '?') + ':' + e.lineNumber + ':' + e.columnNumber))",
+});
 await send("Page.reload");
 await Bun.sleep(2500);
 // Only what happened during load counts; the checks below cause 404s on purpose.

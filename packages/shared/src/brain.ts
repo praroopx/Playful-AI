@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zod";
 
 /**
  * The AI brain contract. Only TEXT leaves the machine: the transcript (or a typed task) goes from main to

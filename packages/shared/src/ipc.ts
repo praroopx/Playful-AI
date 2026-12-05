@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zod";
 import type { AskResult, BrainStatus } from "./brain";
 import type { VoiceAccessRequest, VoiceEvent, VoiceStatus } from "./voice";
 
