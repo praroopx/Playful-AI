@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AskResult, BrainStatus } from "./brain";
 import type { VoiceAccessRequest, VoiceEvent, VoiceStatus } from "./voice";
 
 export { IPC_CHANNELS } from "./channels";
@@ -33,6 +34,14 @@ export type DesktopApi = {
   cancelVoice(turn: number): Promise<void>;
   /** Opens macOS's Accessibility prompt (hold-to-talk) or the microphone privacy settings. */
   requestVoiceAccess(request: VoiceAccessRequest): Promise<void>;
+  /** Whether the AI brain and its GLM backup have keys (never the keys themselves). */
+  getBrainStatus(): Promise<BrainStatus>;
+  /** Saves a Groq or GLM key, encrypted with the OS keychain, in that provider's file; rejects anything else. */
+  setBrainKey(key: string): Promise<BrainStatus>;
+  /** Deletes every saved key (Groq and GLM). */
+  clearBrainKey(): Promise<BrainStatus>;
+  /** Sends a typed task to the AI brain; the answer is shown, not spoken. */
+  ask(task: string): Promise<AskResult>;
 };
 
 /** Validates data arriving over IPC; the renderer is untrusted, so main calls this before any handler logic. */

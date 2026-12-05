@@ -33,26 +33,32 @@ describe("hasNotch", () => {
 });
 
 describe("notchBounds", () => {
-  test("the pill is centred on the notch and exactly as tall as the menu bar", () => {
+  test("closed, the window is centred on the notch, as wide as the panel and exactly as tall as the menu bar (the pill is drawn in its middle)", () => {
     expect(notchBounds(notchedMac, "darwin")).toEqual({
-      x: Math.round((1470 - PILL_WIDTH) / 2),
+      x: Math.round((1470 - OPEN_SIZE.width) / 2),
       y: 0,
-      width: PILL_WIDTH,
+      width: OPEN_SIZE.width,
       height: 33,
     });
+    expect(PILL_WIDTH).toBeLessThan(OPEN_SIZE.width);
+  });
+
+  test("the window never moves sideways or changes width between modes, so nothing in it can jump (found by frame capture)", () => {
+    const modes = (["closed", "caption", "open"] as const).map((m) => notchBounds(notchedMac, "darwin", m));
+    expect(new Set(modes.map((b) => `${b.x}/${b.width}`)).size).toBe(1);
   });
 
   test("on a display without a notch the pill is 32px tall at the top centre", () => {
     expect(notchBounds(windowsLaptop, "win32")).toEqual({
-      x: Math.round((1920 - PILL_WIDTH) / 2),
+      x: Math.round((1920 - OPEN_SIZE.width) / 2),
       y: 0,
-      width: PILL_WIDTH,
+      width: OPEN_SIZE.width,
       height: 32,
     });
   });
 
   test("a display to the right of the main one centres within its own bounds", () => {
-    expect(notchBounds(externalMonitor, "darwin").x).toBe(1470 + Math.round((2560 - PILL_WIDTH) / 2));
+    expect(notchBounds(externalMonitor, "darwin").x).toBe(1470 + Math.round((2560 - OPEN_SIZE.width) / 2));
   });
 });
 
@@ -70,5 +76,10 @@ describe("notchBounds when open", () => {
     expect(caption).toEqual({ x: Math.round((1470 - CAPTION_SIZE.width) / 2), y: 0, ...CAPTION_SIZE });
     expect(caption.x + caption.width / 2).toBe(closed.x + closed.width / 2);
     expect(caption.height).toBeLessThan(OPEN_SIZE.height);
+  });
+
+  test("the open window is compact: a small task box and its one line (the user asked for smaller, 2026-12-05)", () => {
+    expect(OPEN_SIZE).toEqual({ width: 340, height: 106 });
+    expect(CAPTION_SIZE).toEqual({ width: 340, height: 84 }); // the bare box is drawn at the caption's height
   });
 });

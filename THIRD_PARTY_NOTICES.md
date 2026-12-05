@@ -16,6 +16,18 @@ Playful AI runs speech models and native libraries made by others. This file cre
 - **Credit:** Kokoro-82M by hexgrad, https://huggingface.co/hexgrad/Kokoro-82M, exported for sherpa-onnx as `csukuangfj/kokoro-multi-lang-v1_0` at revision `f7b96bb6bef5c5da4d3aa4f4e0498fbbf62dc78b`.
 - **Licence:** Apache License 2.0. The `LICENSE` file is installed next to the model.
 
+## Online service
+
+### Groq (AI answers)
+
+- When a Groq key is set, the text of what you say or type, plus the last few messages of the conversation, is sent to GroqCloud (`https://api.groq.com`) under Groq's own terms of service and privacy policy. Audio is never sent.
+- The model is `openai/gpt-oss-120b` by OpenAI, released under the Apache License 2.0 and hosted by Groq.
+
+### Zhipu Z.ai (backup answers, optional)
+
+- Only when both a Groq key and a GLM key are set, and Groq fails before it starts answering (rate limit, server error, timeout), the same text goes to Z.ai (`https://api.z.ai`, Zhipu's international API) under Z.ai's terms. Its API data-processing terms say content is not stored and is processed in Singapore; they do not say whether it is used for training.
+- The model is `glm-4.7-flash`, listed as free on docs.z.ai (checked 2026-12-05).
+
 ## Native libraries (npm packages)
 
 | Package | Licence | What it does here |

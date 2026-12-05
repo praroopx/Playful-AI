@@ -4,7 +4,7 @@
 
 This file is the project checklist. Tick a box (`- [x]`) once that feature works end to end and has been checked in the real app. An unticked item marked *(partial: …)* has some groundwork in place but is not done.
 
-**Progress:** 10 / 62 done
+**Progress:** 11 / 62 done
 
 ---
 
@@ -28,13 +28,13 @@ How you talk to the agent and how it answers.
 - [x] **Push-to-talk voice commands:** hold a key to speak, release to send. *(Option + Space, 2026-12-05. Needs Accessibility on macOS for hold; without it, press to start and press again to stop. The words go to speech-to-text; nothing acts on them until the agent exists.)*
 - [x] **Speech-to-text:** turns your voice into a text command. *(local Parakeet TDT 0.6B v2, English only, transcribed after you let go, not while you talk.)*
 - [x] **Text-to-speech responses:** the agent reads its answers aloud. *(local Kokoro v1.0, voice af_heart. Its only answer today is "I can’t do tasks yet".)*
-- [ ] **Interrupt and cancel tasks:** stop a running task immediately, by voice or key. *(partial: holding Option + Space again stops a reply that is still playing; there are no tasks to cancel yet.)*
+- [ ] **Interrupt and cancel tasks:** stop a running task immediately, by voice or key. *(partial: Escape stops a recording, a pending answer or a spoken reply, and a new hold interrupts too; there are no desktop tasks to cancel yet.)*
 
 ## 2. AI Agent
 
 The brain that turns a goal into finished work.
 
-- [ ] **Natural language understanding:** reads plain-English requests.
+- [x] **Natural language understanding:** reads plain-English requests. *(Groq `gpt-oss-120b`, 2026-12-05: answers questions and turns requests into structured action requests; it cannot act on them until desktop automation exists.)*
 - [ ] **Goal breakdown:** splits an objective into concrete steps.
 - [ ] **Autonomous task execution:** carries out the steps without hand-holding.
 - [ ] **Multi-step planning:** orders steps and handles dependencies between them.

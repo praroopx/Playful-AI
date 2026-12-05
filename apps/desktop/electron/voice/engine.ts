@@ -2,7 +2,9 @@
 // dist-electron/engine.cjs. Parakeet does speech-to-text, Kokoro does text-to-speech, all local.
 // @ts-expect-error -- sherpa-onnx-node ships no type declarations; narrowed to `Sherpa` below.
 import sherpaUntyped from "sherpa-onnx-node";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   AF_HEART_SID,
   NOTHING_SPEAKABLE,
@@ -13,7 +15,7 @@ import {
   type EngineReply,
 } from "./engine-protocol";
 import { kokoroConfig, modelsInstalled, parakeetConfig, type ModelId } from "./models";
-import { toSpeech } from "./speakable";
+import { fillOutOfVocabulary, toSpeech } from "./speakable";
 
 type Audio = { samples: Float32Array; sampleRate: number };
 interface OfflineStream {
@@ -46,6 +48,11 @@ export function loadLexicon(file: string): Set<string> {
   return words;
 }
 
+// Kokoro's lexicon has "'s" (an s sound) but no bare z sound, which most plurals end in ("degree-'z").
+// "reze" is the assistant's name, said "REH-zeh" (like "rez" plus "eh"); Kokoro's dictionary lacks it.
+const EXTRA_LEXICON = "'z z\nreze ɹ ˈ ɛ z ɛ\n";
+const EXTRA_WORDS = ["'z", "reze"];
+
 /** Loads each model on first use and keeps it. A failed load is retried on the next request. */
 export function createEngine(root: string | undefined, sh: Sherpa = sherpa) {
   let recognizer: OfflineRecognizer | undefined;
@@ -77,12 +84,22 @@ export function createEngine(root: string | undefined, sh: Sherpa = sherpa) {
 
   function speak(original: string): Audio {
     const config = kokoroConfig(requireModel("kokoro"));
-    lexicon ??= loadLexicon(config.model.kokoro.lexicon);
-    const text = toSpeech(original);
+    if (!lexicon) {
+      lexicon = loadLexicon(config.model.kokoro.lexicon);
+      for (const word of EXTRA_WORDS) lexicon.add(word);
+    }
+    const known = lexicon;
+    const text = fillOutOfVocabulary(toSpeech(original), (w) => known.has(w));
     // Kokoro SIGSEGVs (killing this process) on text with no word it knows, e.g. "123" or "😀".
-    const words = text.toLowerCase().split(/[^\p{L}\p{M}'-]+/u).map((w) => w.replace(/^['-]+|['-]+$/g, ""));
-    if (!words.some((w) => lexicon?.has(w))) throw new Error(NOTHING_SPEAKABLE);
-    tts ??= new sh.OfflineTts(config);
+    // Split on hyphens like Kokoro does: "question-'z" is two known words.
+    const words = text.toLowerCase().split(/[^\p{L}\p{M}']+/u).map((w) => w.replace(/^'+|'+$/g, ""));
+    if (!words.some((w) => known.has(w))) throw new Error(NOTHING_SPEAKABLE);
+    if (!tts) {
+      const extra = path.join(mkdtempSync(path.join(os.tmpdir(), "playful-ai-")), "extra-lexicon.txt"); // a fresh private folder, never a guessable path
+      writeFileSync(extra, EXTRA_LEXICON);
+      config.model.kokoro.lexicon += `,${extra}`; // sherpa-onnx reads a comma-separated lexicon list
+      tts = new sh.OfflineTts(config);
+    }
     // Electron's V8 sandbox rejects external buffers ("External buffers are not allowed").
     const { samples, sampleRate } = tts.generate({ text, sid: AF_HEART_SID, speed: SPEAK_SPEED, enableExternalBuffer: false });
     return { samples, sampleRate };

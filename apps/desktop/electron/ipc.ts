@@ -1,5 +1,7 @@
 import {
   AppInfoSchema,
+  BrainKeySchema,
+  TaskTextSchema,
   IPC_CHANNELS,
   NotchModeSchema,
   VoiceAccessRequestSchema,
@@ -8,6 +10,8 @@ import {
   VoiceTurnSchema,
   parseInput,
   type AppInfo,
+  type AskResult,
+  type BrainStatus,
   type NotchMode,
   type VoiceAccessRequest,
   type VoiceStatus,
@@ -28,6 +32,12 @@ type Handlers = {
   voiceCancel(turn: number): void;
   /** Open the Accessibility prompt or the microphone privacy settings. */
   voiceRequestAccess(request: VoiceAccessRequest): void;
+  brainStatus(): BrainStatus;
+  /** `key` already passed BrainKeySchema. */
+  setBrainKey(key: string): BrainStatus;
+  clearBrainKey(): BrainStatus;
+  /** A typed task; the answer text, not spoken. */
+  ask(task: string): Promise<AskResult>;
 };
 
 /**
@@ -82,5 +92,26 @@ export function registerIpcHandlers(appOrigin: string, handlers: Handlers): void
   ipcMain.handle(IPC_CHANNELS.voiceRequestAccess, (event, request: unknown) => {
     assertTrusted(event);
     handlers.voiceRequestAccess(parseInput(VoiceAccessRequestSchema, request));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.getBrainStatus, (event): BrainStatus => {
+    assertTrusted(event);
+    return handlers.brainStatus();
+  });
+
+  // The key arrives once, is checked, encrypted and saved; it is never sent back or logged.
+  ipcMain.handle(IPC_CHANNELS.setBrainKey, (event, key: unknown): BrainStatus => {
+    assertTrusted(event);
+    return handlers.setBrainKey(parseInput(BrainKeySchema, key));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.clearBrainKey, (event): BrainStatus => {
+    assertTrusted(event);
+    return handlers.clearBrainKey();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.brainAsk, (event, task: unknown): Promise<AskResult> => {
+    assertTrusted(event);
+    return handlers.ask(parseInput(TaskTextSchema, task));
   });
 }

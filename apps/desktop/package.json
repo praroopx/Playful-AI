@@ -6,7 +6,7 @@
   "private": true,
   "main": "dist-electron/main.cjs",
   "scripts": {
-    "dev": "bun scripts/dev.ts",
+    "dev": "bun --env-file=../../.env.local scripts/dev.ts",
     "build:renderer": "next build",
     "build:electron": "bun build electron/main.ts electron/preload.ts electron/voice/engine.ts --outdir dist-electron --target node --format cjs --external electron --external sherpa-onnx-node --external uiohook-napi --entry-naming '[name].cjs'",
     "voice:models": "bun scripts/voice-models.ts",
@@ -15,6 +15,8 @@
     "lint": "eslint .",
     "smoke": "bun scripts/smoke.ts",
     "smoke:voice": "bun scripts/smoke-voice.ts",
+    "smoke:brain": "bun --env-file=../../.env.local scripts/smoke-brain.ts",
+    "eval:brain": "bun --env-file=../../.env.local scripts/eval-brain.ts",
     "typecheck": "bun check"
   },
   "dependencies": {

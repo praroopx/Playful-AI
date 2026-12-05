@@ -1,17 +1,15 @@
 "use client";
 
-import type { VoiceUnavailableReason } from "@desktop-agent/shared";
 import { useEffect, useReducer, useState } from "react";
 import { getDesktopApi } from "@/lib/desktop-api";
+import { Earcons } from "@/lib/earcons";
 import { VoiceController } from "@/lib/voice-controller";
-import { VOICE_IDLE, holdMs, voicePhaseReducer, type VoicePhase, type VoicePhaseInput } from "@/lib/voice-phase";
+import { VOICE_IDLE, holdMs, voicePhaseReducer, type VoicePhaseInput, type VoicePhaseState } from "@/lib/voice-phase";
 
-export interface Voice {
-  phase: VoicePhase;
+/** The phase with its transcript, answer and reason, plus what the hook tracks beside it. */
+export interface Voice extends VoicePhaseState {
   /** Microphone loudness 0-1 while listening. */
   level: number;
-  heard?: string;
-  reason?: VoiceUnavailableReason;
   /** The microphone was refused and has not worked since. */
   micDenied: boolean;
 }
@@ -40,6 +38,7 @@ export function useVoice(): Voice {
       clearTimeout: (id) => window.clearTimeout(id as number),
       onLevel: setLevel,
       onPhase: input,
+      earcons: new Earcons(() => new AudioContext()),
     });
     const unsubscribe = api.onVoiceEvent((event) => {
       input(event);
@@ -58,5 +57,5 @@ export function useVoice(): Voice {
     return () => clearTimeout(timer);
   }, [state]);
 
-  return { phase: state.phase, level, heard: state.heard, reason: state.reason, micDenied };
+  return { ...state, level, micDenied };
 }

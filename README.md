@@ -2,7 +2,7 @@
 
 A personal desktop agent for macOS and Windows: tell your computer **what** to do, and the agent works out **how**.
 
-**Status: foundation plus local voice.** The app is a small black pill that extends the MacBook notch, with two eyes on the left and a status dot on the right. Hold **Option + Space**, talk and let go: it shows what it heard and answers out loud, all on your machine. It cannot act on what you say yet (no AI agent or automation). Progress is tracked in [docs/Features.md](docs/Features.md).
+**Status: local voice plus an AI brain.** The app is a small black pill that extends the MacBook notch, with two eyes on the left; the assistant inside it is called Reze. A lavender waveform shows on the right only while voice is active. Hold **Option + Space**, talk and let go: it shows what it heard, asks Groq, and speaks the answer. Speech recognition and the voice run on your Mac; only the text goes to Groq. It cannot act on your computer yet (desktop automation is the next task). Progress is tracked in [docs/Features.md](docs/Features.md).
 
 ## Requirements
 
@@ -33,10 +33,18 @@ This downloads Parakeet (speech to text) and Kokoro (text to speech) from Huggin
 
 ### Using voice
 
-- **Hold Option + Space**, talk, let go. The right ear shows level bars while it listens, then your words appear under the notch and a voice answers.
+- **Hold Option + Space**, talk, let go. The right ear shows a lavender waveform while voice is active (it follows your voice while listening), then your words appear under the notch and a voice answers.
 - **English only.** The words are transcribed after you let go, not while you talk.
 - **macOS asks twice the first time:** once for the **microphone** (needed), and for **Accessibility** if you want hold-to-talk. Without Accessibility, press Option + Space to start and press it again to stop. The open panel says which mode is on.
-- Audio never leaves the computer.
+- **Escape** stops a recording, a pending answer or a reply that is speaking.
+- Audio never leaves the computer. **Only text** (what you said or typed, plus the last few messages) goes to Groq.
+
+### AI answers (Groq)
+
+1. Get a key at console.groq.com (the free tier is enough for one person).
+2. Open the panel (hover the pill), click **Add Groq key**, paste it, press Return. It is encrypted with your Mac's keychain and never shown again.
+3. For development you can instead put `GROQ_API_KEY=gsk_…` in `.env.local` at the repository root (Git ignores it); `bun run dev` and `bun run smoke:brain` load it. A packaged app ignores it.
+4. **Optional free backup:** with a Groq key set, when Groq's free limit is reached (or Groq fails before it starts answering), Reze can answer with Zhipu's free GLM-4.7-Flash instead. It is never used without a Groq key. Get a key at z.ai (API keys), then paste it into the same key field (or set `ZHIPU_API_KEY` in `.env.local`). Your text then also goes to Z.ai when Groq is busy.
 
 ## Commands
 
@@ -47,8 +55,10 @@ Run these from the repository root.
 | `bun run dev` | Starts Next.js on `localhost:3000`, builds the Electron code, then opens the app pointed at the dev server. Ctrl+C stops both. |
 | `bun run build` | Builds the renderer into `apps/desktop/out/` (static export) and the Electron code into `apps/desktop/dist-electron/`. |
 | `bun run start` | Runs the production build: Electron serves `out/` over `app://desktop/`. Run `bun run build` first. |
-| `bun run smoke` | Builds, launches the production app in a throwaway profile and runs 30 security and behaviour checks. `-- --no-build` skips the build. |
+| `bun run smoke` | Builds, launches the production app in a throwaway profile and runs 33 security and behaviour checks. `-- --no-build` skips the build. |
 | `bun run voice:models` | Downloads and verifies the voice models (see above). |
+| `bun run smoke:brain` | Asks the real Groq brain neutral test questions through the app's own code (and the GLM backup too when `ZHIPU_API_KEY` is set). Needs a key in `.env.local`. |
+| `bun run eval:brain` | Checks Reze's conversation quality and prompt-injection resistance against the real Groq brain. Needs `GROQ_API_KEY` in `.env.local`. |
 | `bun run smoke:voice` | One real voice turn per run through a fake microphone (macOS `say`), checking the transcript, caption, reply and that the mic is released. Needs the models. |
 | `bun test` | All unit tests (Bun's test runner). |
 | `bun run typecheck` | Type checks every workspace with `bun check`. |
@@ -70,6 +80,7 @@ apps/desktop/                 the Electron app
   hooks/  lib/  types/        renderer logic, pure helpers, window.api typing
   electron/                   main process, preload, app:// protocol, security, notch window maths
   electron/voice/             hold-to-talk, voice session, speech engine (utility process), model pins
+  electron/brain/             the AI brain: Groq, the GLM backup, encrypted keys, spoken replies
   public/                     pcm-capture.worklet.js (microphone capture)
   scripts/                    dev.ts (dev launcher), smoke.ts (smoke test), voice-models.ts (model download)
   voice-models.lock.json      pinned model files with sizes and SHA-256

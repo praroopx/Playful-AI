@@ -72,6 +72,11 @@ describe.skipIf(!haveModels)(`engine with real models (${root})`, () => {
     expect(text.toLowerCase()).toContain("lights");
   }, 60_000);
 
+  test("the assistant's name, Reze, is spoken (it is not in Kokoro's dictionary)", () => {
+    const { samples, sampleRate } = audioOf(engine.handle({ id: 40, type: "speak", text: "Reze." }));
+    expect(samples.length / sampleRate).toBeGreaterThan(0.3);
+  }, 60_000);
+
   test("speaks a sentence at 24 kHz", () => {
     const { samples, sampleRate } = audioOf(engine.handle({ id: 2, type: "speak", text: "Hello from Playful." }));
     expect(sampleRate).toBe(24000);
@@ -108,6 +113,13 @@ describe.skipIf(!haveModels)(`engine with real models (${root})`, () => {
 
   test("numbers are spoken: 10:30", () => {
     expect(roundTrip("Meeting at 10:30")).toMatch(/\b(10|ten)\b/);
+  }, 60_000);
+
+  // Kokoro's lexicon lacks most plurals and some contractions, and silently skipped them:
+  // "I have questions about apps" came out as "I have about".
+  test("words missing from Kokoro's lexicon are spoken: plurals, -ed, contractions, acronyms", () => {
+    const heard = roundTrip("That's why the degrees and questions about apps were reviewed by the LLM.");
+    for (const word of ["that's", "degrees", "questions", "apps", "reviewed", "llm"]) expect(heard.replace(/ /g, "")).toContain(word);
   }, 60_000);
 
   test("warm loads Parakeet and replies ok with no payload", () => {

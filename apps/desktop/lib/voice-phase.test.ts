@@ -8,11 +8,13 @@ import {
   type VoicePhaseInput,
   type VoicePhaseState,
 } from "./voice-phase";
+import { voiceCaption } from "./voice-copy";
 
 const run = (inputs: VoicePhaseInput[], from: VoicePhaseState = VOICE_IDLE) =>
   inputs.reduce(voicePhaseReducer, from);
 
-const speaking = { type: "speaking", sampleRate: 24_000, samples: new Float32Array(4) } as const;
+const speaking = { type: "speaking", sampleRate: 24_000, samples: new Float32Array(4), last: true } as const;
+const sentence = { ...speaking, last: false } as const;
 
 describe("voicePhaseReducer", () => {
   test("a full turn: listen, transcribe, hear, speak, linger, idle", () => {
@@ -80,6 +82,45 @@ describe("voicePhaseReducer", () => {
   test("stale timer and playback inputs do not disturb a new turn", () => {
     const listening = run([{ type: "listening", turn: 1 }, { type: "micLive" }]);
     expect(run([{ type: "captionExpired" }, { type: "playbackEnded" }], listening)).toEqual(listening);
+  });
+
+  test("an answered turn: heard, thinking, the answer grows, its sentences play, then it lingers", () => {
+    const thinking = run([{ type: "heard", text: "what time is it" }, { type: "thinking" }]);
+    expect(thinking).toEqual({ phase: "thinking", heard: "what time is it" });
+    expect(holdMs(thinking)).toBeNull(); // however slow the brain is
+    const first = run([{ type: "answer", text: "It is noon." }, sentence], thinking);
+    expect(first).toEqual({ phase: "speaking", heard: "what time is it", answer: "It is noon." });
+    const all = run([{ type: "answer", text: "It is noon. Lunch?" }, speaking], first);
+    expect(all).toEqual({ phase: "speaking", heard: "what time is it", answer: "It is noon. Lunch?" });
+    const lingering = voicePhaseReducer(all, { type: "playbackEnded" });
+    expect(lingering).toEqual({ phase: "heard", heard: "what time is it", answer: "It is noon. Lunch?", replied: true });
+    expect(holdMs(lingering)).toBe(CAPTION_MS);
+  });
+
+  test("audio that arrives before any answer text: speaking, the transcript stays, then the answer streams in", () => {
+    const early = run([{ type: "heard", text: "hi" }, { type: "thinking" }, sentence]);
+    expect(early).toEqual({ phase: "speaking", heard: "hi" });
+    expect(voiceCaption(early)).toBe("“hi”");
+    expect(holdMs(early)).toBeNull();
+    const streaming = run([{ type: "answer", text: "Hello" }, { type: "answer", text: "Hello there." }], early);
+    expect(streaming).toEqual({ phase: "speaking", heard: "hi", answer: "Hello there." });
+    expect(voiceCaption(streaming)).toBe("Hello there.");
+    expect(run([sentence, speaking, { type: "playbackEnded" }], streaming)).toEqual({ ...streaming, phase: "heard", replied: true });
+  });
+
+  test("an answer outside a thinking or speaking turn is stale and ignored", () => {
+    const listening = run([{ type: "listening", turn: 1 }, { type: "micLive" }]);
+    expect(voicePhaseReducer(listening, { type: "answer", text: "late" })).toEqual(listening);
+    expect(voicePhaseReducer(VOICE_IDLE, { type: "answer", text: "late" })).toEqual(VOICE_IDLE);
+  });
+
+  test("cancelled (Escape) drops the answer mid-reply", () => {
+    expect(run([{ type: "thinking" }, { type: "answer", text: "a" }, sentence, { type: "cancelled" }])).toEqual(VOICE_IDLE);
+  });
+
+  test("a brain error keeps its plain-English detail for the caption", () => {
+    const down = run([{ type: "heard", text: "hi" }, { type: "thinking" }, { type: "unavailable", reason: "brain-error", detail: "Groq is busy." }]);
+    expect(down).toEqual({ phase: "unavailable", reason: "brain-error", detail: "Groq is busy." });
   });
 
   test("only heard and nothing-heard hold on a timer", () => {

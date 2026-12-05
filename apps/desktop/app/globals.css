@@ -10,9 +10,9 @@
   --color-ink-muted: rgb(245 245 243 / 0.6);
   /* One step up from the island: the task box and the shortcut chip. */
   --color-surface: #1c1c1e;
-  /* The one live hue, used only for "connected". */
-  --color-live: #32d74b;
-  --color-fault: #ff6b5e;
+  /* Voice Lavender, oklch(0.80 0.09 293): the only hue, used only for the voice waveform. 11:1 on black,
+     soft enough that the eyes stay the brightest mark in the notch. */
+  --color-voice: #bfb3f3;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.76, 0, 0.24, 1);

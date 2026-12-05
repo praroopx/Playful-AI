@@ -1,0 +1,185 @@
+import { ActionRequestSchema, BRAIN_MODEL } from "@desktop-agent/shared";
+import { type Brain, BrainError, type BrainEvent, type BrainMessage } from "./brain";
+
+/** Fixed hosts: a key is only ever sent to its own provider. */
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+
+/** The one tool: a structured, provider-neutral action request (see ActionRequestSchema). Nothing executes it in Task 9. */
+const ACTION_TOOL = {
+  type: "function",
+  function: {
+    name: "request_desktop_action",
+    description:
+      "Ask the desktop agent to do something on the user's computer (open or control apps, media, files, messages, settings). Use it whenever the user asks for an action; never claim you did it yourself.",
+    parameters: {
+      type: "object",
+      properties: {
+        intent: { type: "string", description: "Short verb phrase, e.g. 'open app', 'play music', 'delete files'" },
+        app: { type: "string", description: "The app involved, if any" },
+        details: { type: "string", description: "Anything else needed to do it" },
+        summary: { type: "string", description: "A short natural phrase of what the user wants, e.g. 'open Spotify and play jazz'" },
+        sensitive: { type: "boolean", description: "True if it sends, deletes, buys, or changes settings" },
+      },
+      required: ["intent", "sensitive"],
+    },
+  },
+} as const;
+
+export type GroqBrainOptions = {
+  /** Read on every request, so a key saved in the panel takes effect at once. Never logged. */
+  key: () => string | null;
+  fetch?: typeof globalThis.fetch;
+  model?: string;
+  /** Only the voice end-to-end test changes this (a local fake Groq); see main.ts. */
+  url?: string;
+  /** The longest silence allowed: before the reply starts, and between any two pieces of it. */
+  timeoutMs?: number;
+};
+
+/** Any OpenAI-compatible streaming chat API: Groq and Zhipu differ only in these. */
+export type ChatBrainOptions = GroqBrainOptions & {
+  /** Shown in messages: "Groq’s limit is reached…". */
+  name: string;
+  url: string;
+  model: string;
+  /** Provider-specific request fields (reasoning switches, the output-length field). */
+  body: Record<string, unknown>;
+};
+
+const retryMs = (value: string | null) => {
+  const s = Number(value);
+  return Number.isFinite(s) && s > 0 ? s * 1000 : undefined;
+};
+
+const secondsText = (value: string | null) => {
+  const s = Math.ceil(Number(value));
+  return Number.isFinite(s) && s > 0 ? `${s} seconds` : "a moment";
+};
+
+/** The Groq implementation of Brain (the primary brain). */
+export function createGroqBrain({ model = BRAIN_MODEL, url = GROQ_URL, ...rest }: GroqBrainOptions): Brain {
+  return createChatBrain({
+    ...rest,
+    name: "Groq",
+    url,
+    model,
+    body: {
+      reasoning_effort: "low",
+      include_reasoning: false, // the hidden reasoning must never reach speech or captions
+      max_completion_tokens: 1024, // counts gpt-oss's hidden reasoning tokens too
+    },
+  });
+}
+
+/** Streaming chat with one tool against any OpenAI-compatible API. */
+export function createChatBrain({ key, fetch = globalThis.fetch, model, url, name, body, timeoutMs = 15_000 }: ChatBrainOptions): Brain {
+  return {
+    async *stream(system: string, history: BrainMessage[], signal: AbortSignal): AsyncIterable<BrainEvent> {
+      const apiKey = key();
+      if (!apiKey) throw new BrainError("no-key", `I need a ${name} key to answer. Add one in the panel.`);
+
+      // An idle timer, re-armed by every piece of the stream, so a reply that stalls mid-way also ends.
+      const timeout = new AbortController();
+      let timer = setTimeout(() => timeout.abort(), timeoutMs);
+      const rearm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => timeout.abort(), timeoutMs);
+      };
+      const both = AbortSignal.any([signal, timeout.signal]);
+      const calls: { name: string; args: string }[] = [];
+      try {
+        let response: Response;
+        try {
+          response = await fetch(url, {
+            method: "POST",
+            signal: both,
+            headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model,
+              stream: true,
+              ...body,
+              tools: [ACTION_TOOL],
+              tool_choice: "auto",
+              messages: [{ role: "system", content: system }, ...history],
+            }),
+          });
+        } catch {
+          if (signal.aborted) return; // the user interrupted: not an error
+          if (timeout.signal.aborted) throw new BrainError("timeout", `${name} took too long to answer. Try again.`);
+          throw new BrainError("offline", `I can’t reach ${name}. Check your internet connection.`);
+        }
+        rearm();
+
+        if (!response.ok) {
+          // The body is never read or shown: it can echo request details. Only the status decides the message.
+          void response.body?.cancel().catch(() => {});
+          if (response.status === 401 || response.status === 403) throw new BrainError("auth", `${name} didn’t accept the key. Check it in the panel.`);
+          if (response.status === 429) throw new BrainError("rate-limit", `${name}’s limit is reached. Try again in ${secondsText(response.headers.get("retry-after"))}.`, retryMs(response.headers.get("retry-after")));
+          // An outage is worth trying the backup for; any other 4xx is our request's fault and would fail there too.
+          if (response.status >= 500 || response.status === 408) throw new BrainError("server", `${name} had a problem answering. Try again.`);
+          throw new BrainError("bad-response", `${name} couldn’t take that request. Try rephrasing it.`);
+        }
+        if (!response.body) throw new BrainError("bad-response", `${name} sent an empty answer.`);
+
+        try {
+          for await (const data of sseData(response.body, rearm)) {
+            const payload = JSON.parse(data) as { choices?: { delta?: StreamDelta }[]; error?: unknown };
+            if (payload.error) throw new BrainError("server", `${name} had a problem answering. Try again.`);
+            const delta = payload.choices?.[0]?.delta ?? {};
+            if (delta.content) yield { type: "text", delta: delta.content }; // delta.reasoning is ignored on purpose
+            for (const call of delta.tool_calls ?? []) {
+              const slot = (calls[call.index ?? 0] ??= { name: "", args: "" });
+              if (call.function?.name) slot.name = call.function.name;
+              if (call.function?.arguments) slot.args += call.function.arguments;
+            }
+          }
+        } catch (error) {
+          if (signal.aborted) return;
+          if (error instanceof BrainError) throw error;
+          if (timeout.signal.aborted) throw new BrainError("timeout", `${name} took too long to answer. Try again.`);
+          if (error instanceof SyntaxError) throw new BrainError("bad-response", `${name} sent an answer I couldn’t read.`);
+          throw new BrainError("offline", `The connection to ${name} dropped. Try again.`);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+
+      for (const call of calls) {
+        if (call?.name !== ACTION_TOOL.function.name) continue;
+        let args: unknown;
+        try {
+          args = JSON.parse(call.args);
+        } catch {
+          continue; // malformed: drop it rather than act on a guess
+        }
+        const request = ActionRequestSchema.safeParse(args);
+        if (request.success) yield { type: "action", request: request.data };
+      }
+    },
+  };
+}
+
+type StreamDelta = {
+  content?: string;
+  reasoning?: string;
+  tool_calls?: { index: number; function?: { name?: string; arguments?: string } }[];
+};
+
+/** Yields the `data:` payloads of a server-sent-event stream, joining lines split across chunks; stops at [DONE]. */
+async function* sseData(body: ReadableStream<Uint8Array>, onChunk: () => void): AsyncIterable<string> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of body) {
+    onChunk();
+    buffer += decoder.decode(chunk, { stream: true });
+    let newline: number;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") return;
+      if (data) yield data;
+    }
+  }
+}

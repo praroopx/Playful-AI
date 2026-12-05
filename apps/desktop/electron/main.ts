@@ -1,13 +1,22 @@
 import { IPC_CHANNELS } from "@desktop-agent/shared/channels";
 import type { VoiceEvent } from "@desktop-agent/shared";
-import { app, BrowserWindow, powerMonitor, screen, session, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, globalShortcut, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { createFallbackBrain } from "./brain/fallback";
+import { createGroqBrain } from "./brain/groq";
+import { createZhipuBrain } from "./brain/zhipu";
+import { Conversation } from "./brain/conversation";
+import { createKeyStore } from "./brain/key-store";
+import { createResponder } from "./brain/responder";
 import { registerIpcHandlers } from "./ipc";
 import type { NotchMode } from "./notch-layout";
 import { APP_SCHEME, handleAppProtocol, registerAppScheme } from "./protocol";
 import { getStartUrl, originOf } from "./security";
 import { MICROPHONE_SETTINGS_URL, watchUntil } from "./voice/access";
 import { SpeechEngine } from "./voice/engine-client";
+import { createEscapeKey } from "./voice/escape";
+import { cachedSpeech } from "./voice/speech-cache";
 import { modelsInstalled, modelsRoot } from "./voice/models";
 import { startPushToTalk } from "./voice/push-to-talk";
 import { VoiceSession } from "./voice/session";
@@ -59,13 +68,65 @@ if (!app.requestSingleInstanceLock()) {
     const modelsReady = () => Object.values(modelsInstalled(models)).every(Boolean);
     const engine = new SpeechEngine({ entryPath: path.join(app.getAppPath(), "dist-electron", "engine.cjs"), modelsRoot: models });
     const sendVoice = (event: VoiceEvent) => notchWindow?.webContents.send(IPC_CHANNELS.voiceEvent, event);
+    // The brain: only text goes to Groq; the key is encrypted with the OS keychain (safeStorage).
+    const keyStore = createKeyStore({
+      files: { groq: path.join(app.getPath("userData"), "brain-key.bin"), zhipu: path.join(app.getPath("userData"), "brain-key-zhipu.bin") },
+      env: process.env,
+      allowEnv: !app.isPackaged, // GROQ_API_KEY (.env.local) is for development only
+      crypto: {
+        available: () => safeStorage.isEncryptionAvailable(),
+        encrypt: (text) => safeStorage.encryptString(text),
+        decrypt: (bytes) => safeStorage.decryptString(Buffer.from(bytes)),
+      },
+      fs: {
+        read: (file) => {
+          try {
+            return readFileSync(file);
+          } catch {
+            return null;
+          }
+        },
+        write: (file, bytes) => writeFileSync(file, bytes, { mode: 0o600 }),
+        remove: (file) => rmSync(file, { force: true }),
+      },
+    });
+    // Test runs only (unpackaged + PLAYFUL_E2E=1): smoke-voice.ts points the brain at a local fake Groq.
+    // Only a loopback URL: a test hook must never be able to send the key anywhere else.
+    const e2eUrl = !app.isPackaged && process.env.PLAYFUL_E2E === "1" ? process.env.PLAYFUL_E2E_BRAIN_URL : undefined;
+    const testBrainUrl = e2eUrl?.startsWith("http://127.0.0.1:") ? e2eUrl : undefined;
+    // Groq first; when Groq is rate-limited (or down) before answering, the free GLM backup answers instead.
+    const brain = createFallbackBrain([
+      { brain: createGroqBrain({ key: () => keyStore.key("groq"), ...(testBrainUrl ? { url: testBrainUrl } : {}) }), available: () => keyStore.key("groq") !== null },
+      { brain: createZhipuBrain({ key: () => keyStore.key("zhipu") }), available: () => !testBrainUrl && keyStore.key("zhipu") !== null },
+    ]);
+    const responder = createResponder({
+      brain,
+      conversation: new Conversation(),
+      // Groq is required; the GLM key is only ever a backup, matching what the panel shows.
+      configured: () => keyStore.status().configured,
+      speak: cachedSpeech((text) => engine.speak(text)),
+      // Structured action requests for the execution layer (Task 10). Nothing executes them yet; only the count is logged.
+      onActions: (requests) => console.log(`brain: ${requests.length} action request(s), not executed`),
+    });
+    const escapeKey = createEscapeKey({
+      register: (accelerator, callback) => globalShortcut.register(accelerator, callback),
+      unregister: (accelerator) => globalShortcut.unregister(accelerator),
+      onEscape: () => voice.interrupt(),
+    });
+
     const voice = new VoiceSession({
       send: sendVoice,
       endedByApp: () => pushToTalk.sessionEnded(),
+      respond: (text, signal) => responder.respond(text, signal),
+      busy: (busy) => escapeKey.setBusy(busy),
+      now: Date.now,
+      later: (run, ms) => {
+        const timer = setTimeout(run, ms);
+        return () => clearTimeout(timer);
+      },
       modelsReady,
       microphoneAllowed,
       transcribe: (samples) => engine.transcribe(samples),
-      speak: (text) => engine.speak(text),
       warm: () => void engine.warm().catch(() => {}), // a failure shows up on the transcribe that follows
     });
     // Option + Space only ever talks; it never opens the panel or takes focus.
@@ -77,7 +138,7 @@ if (!app.requestSingleInstanceLock()) {
     // Test hook for scripts/smoke-voice.ts, reachable only through main's --inspect port. A packaged app,
     // or any run without PLAYFUL_E2E=1, never has it (scripts/smoke.ts checks it is absent).
     if (!app.isPackaged && process.env.PLAYFUL_E2E === "1") {
-      Object.assign(globalThis, { __playfulVoiceE2E: { start: () => voice.start(), stop: () => voice.stop() } });
+      Object.assign(globalThis, { __playfulVoiceE2E: { start: () => voice.start(), stop: () => voice.stop(), interrupt: () => voice.interrupt() } });
     }
 
     // After sleep or a locked screen the key hook may have stopped getting events, and a key release
@@ -92,6 +153,7 @@ if (!app.requestSingleInstanceLock()) {
     let accessWatch: { cancel(): void } | null = null;
     app.on("will-quit", () => {
       accessWatch?.cancel();
+      escapeKey.dispose();
       pushToTalk.dispose();
       engine.dispose();
     });
@@ -123,6 +185,10 @@ if (!app.requestSingleInstanceLock()) {
       voiceAudio: (turn, chunk) => voice.addAudio(turn, chunk),
       voiceAudioEnd: (turn) => voice.end(turn),
       voiceCancel: (turn) => voice.cancelVoice(turn),
+      brainStatus: () => keyStore.status(),
+      setBrainKey: (key) => keyStore.save(key),
+      clearBrainKey: () => keyStore.clear(),
+      ask: (task) => responder.ask(task, AbortSignal.timeout(30_000)),
       voiceRequestAccess: (request) => {
         if (request === "accessibility") return requestAccessibility();
         const url = MICROPHONE_SETTINGS_URL[process.platform];
@@ -130,6 +196,8 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     openWindow();
+    // Load the voice now (about a second), so the first reply is as quick as the rest.
+    if (modelsReady()) void responder.warmSpeech().catch(() => {});
 
     // Keep the pill on the notch when displays are plugged in, removed or rescaled.
     const reposition = () => notchWindow && placeNotchWindow(notchWindow, mode);

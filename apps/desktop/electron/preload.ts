@@ -20,6 +20,10 @@ const api: DesktopApi = {
   endVoiceAudio: (turn) => ipcRenderer.invoke(IPC_CHANNELS.voiceAudioEnd, turn),
   cancelVoice: (turn) => ipcRenderer.invoke(IPC_CHANNELS.voiceCancel, turn),
   requestVoiceAccess: (request) => ipcRenderer.invoke(IPC_CHANNELS.voiceRequestAccess, request),
+  getBrainStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getBrainStatus),
+  setBrainKey: (key) => ipcRenderer.invoke(IPC_CHANNELS.setBrainKey, key),
+  clearBrainKey: () => ipcRenderer.invoke(IPC_CHANNELS.clearBrainKey),
+  ask: (task) => ipcRenderer.invoke(IPC_CHANNELS.brainAsk, task),
 };
 
 contextBridge.exposeInMainWorld("api", api);

@@ -33,7 +33,7 @@ export type VoiceAccessRequest = z.infer<typeof VoiceAccessRequestSchema>;
 export const SpeakTextSchema = z.string().trim().min(1).max(MAX_SPEAK_CHARS);
 
 /** Why voice cannot run right now; each has an honest message in the UI. */
-export type VoiceUnavailableReason = "models-missing" | "microphone-denied" | "microphone-lost" | "engine-error";
+export type VoiceUnavailableReason = "models-missing" | "microphone-denied" | "microphone-lost" | "engine-error" | "brain-error"; // brain-error: `detail` says why in plain English
 
 /** Main → renderer: everything the pill needs to show and do for one hold-to-talk turn. */
 export type VoiceEvent =
@@ -42,8 +42,11 @@ export type VoiceEvent =
   | { type: "cancelled" } // hold too short or interrupted: stop and discard
   | { type: "transcribing" }
   | { type: "heard"; text: string }
+  | { type: "thinking" } // the transcript went to the AI brain; waiting for its first words
+  | { type: "answer"; text: string } // the answer so far (grows sentence by sentence), shown as the caption
   | { type: "nothing-heard" }
-  | { type: "speaking"; sampleRate: number; samples: Float32Array } // play this
+  // Play this. A reply arrives one sentence at a time: queue each; `last` marks the end of the reply.
+  | { type: "speaking"; sampleRate: number; samples: Float32Array; last: boolean }
   | { type: "unavailable"; reason: VoiceUnavailableReason; detail?: string }
   | { type: "status-changed" }; // getVoiceStatus() has a new answer (say, hold mode after Accessibility was granted)
 

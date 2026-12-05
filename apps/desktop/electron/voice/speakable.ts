@@ -4,7 +4,7 @@ const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "ei
 const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 const SCALES = ["", "thousand", "million", "billion", "trillion", "quadrillion"];
 const ORDINALS: Record<string, string> = { one: "first", two: "second", three: "third", five: "fifth", eight: "eighth", nine: "ninth", twelve: "twelfth" };
-const SYMBOLS: Record<string, string> = { "&": "and", "+": "plus", "@": "at", "%": "percent", "/": "slash", "=": "equals" };
+const SYMBOLS: Record<string, string> = { "&": "and", "+": "plus", "@": "at", "%": "percent", "/": "slash", "=": "equals", "×": "times", "÷": "divided by" };
 
 function below1000(n: number): string[] {
   const words: string[] = [];
@@ -49,6 +49,7 @@ export function toSpeech(text: string): string {
   return text
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
+    .replace(/[\u2010\u2011\u2012]/g, "-") // Groq often writes "full‑featured" with a non-breaking hyphen
     .replace(/(\d)\s*([ap])\.?m\b\.?/giu, (_, d: string, ap: string) => `${d} ${ap.toUpperCase()} M`)
     .replace(/\b(\d{1,2}):(\d{2})\b/g, (_, h: string, m: string) => `${h} ${m === "00" ? "o'clock" : m}`)
     .replace(/(?<![\d,])\d{1,3}(?:,\d{3})+(?!\d)/g, (n) => n.replace(/,/g, ""))
@@ -58,9 +59,66 @@ export function toSpeech(text: string): string {
       if (frac) words += " point " + [...frac].map((d) => ONES[+d]).join(" ");
       return ` ${ord && !frac ? ordinal(words) : words} `;
     })
-    .replace(/[&+@%/=]/g, (s) => ` ${SYMBOLS[s]} `)
+    .replace(/[&+@%/=×÷]/g, (s) => ` ${SYMBOLS[s]} `)
     .replace(/[^\p{L}\p{M}\s.,!?;:'"()-]/gu, " ")
     .replace(/\s+/g, " ")
     .replace(/ ([.,!?;:])/g, "$1")
     .trim();
+}
+
+const HISS = /(?:s|x|z|ch|sh|ce|se|ge|ze)$/i; // plural ending is "iz"
+const VOICELESS = /(?:[pkfx]|ch|sh|ss|ce|pe|ke)$/i; // past ending is "t"
+/** "is" (iz), "'s" (s) or "'z" (z). "'z" is not in Kokoro's lexicon: the engine adds it. Acronyms go by letter name. */
+const plural = (base: string) =>
+  /^\p{Lu}+$/u.test(base)
+    ? /[HSX]$/.test(base) ? "is" : /F$/.test(base) ? "'s" : "'z"
+    : HISS.test(base) ? "is" : /(?:[ptkf]|th|pe|te|ke|fe)$/i.test(base) ? "'s" : "'z";
+const past = (base: string) => (/(?:t|d|te|de)$/i.test(base) ? "id" : VOICELESS.test(base) ? "'t" : "'d");
+// "reviewed" → review, "configured" → configure, "stopped" → stop (same for -ing).
+const stems = (s: string) => [s, s + "e", ...(/(.)\1$/.test(s) ? [s.slice(0, -1)] : [])];
+/** [ending, the bases it may have been added to, the lexicon word that says the ending after a base]. */
+const ENDINGS: [RegExp, (stem: string) => string[], (base: string) => string][] = [
+  [/ies$/i, (s) => [s + "y"], plural],
+  [/es$/i, (s) => (HISS.test(s) ? [s] : []), () => "is"],
+  [/(?<!s)s$/i, (s) => [s], plural],
+  [/ied$/i, (s) => [s + "y"], past],
+  [/ed$/i, stems, past],
+  [/ing$/i, stems, () => "ing"],
+];
+
+/**
+ * Rewrites the words of `text` that Kokoro's lexicon lacks (`has(lowercase word)` is false) into words
+ * it knows, because Kokoro silently skips unknown words ("questions", "apps", "That's"). Run on
+ * toSpeech output. Kokoro says hyphen-joined parts as one word, so "questions" becomes "question-'z"
+ * ("'z" is just a "z" sound). Each rule was checked by a Kokoro → Parakeet round trip. Words no rule fits are
+ * left alone: a skipped word beats a mangled one.
+ */
+export function fillOutOfVocabulary(text: string, has: (word: string) => boolean): string {
+  function fill(word: string): string | undefined {
+    if (has(word.toLowerCase())) return word;
+    // Acronyms: "LLM", and lowercase words with no vowel ("npm").
+    if (/^\p{Lu}{2,5}$/u.test(word) || /^[b-df-hj-np-tv-xz]{2,5}$/.test(word)) return [...word.toUpperCase()].join(" ");
+    const join = (base: string, ending: string) => {
+      const said = base.length > 1 ? fill(base) : undefined;
+      return said && `${said}-${ending}`;
+    };
+    const apostrophe = word.lastIndexOf("'"); // "That's", "Sarah's"
+    const ending = word.slice(apostrophe).toLowerCase();
+    const base = word.slice(0, apostrophe);
+    const contraction = apostrophe > 0 && has(ending) ? join(base, ending === "'s" ? plural(base) : ending) : undefined;
+    if (contraction) return contraction;
+    for (const [suffix, bases, say] of ENDINGS) {
+      const stem = word.replace(suffix, "");
+      if (stem === word) continue;
+      for (const base of bases(stem)) {
+        const said = join(base, say(base));
+        if (said) return said;
+      }
+    }
+    // CamelCase: "MySQL" → My-SQL, "iPhone" → i-Phone.
+    const parts = word.split(/(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/u);
+    const said = parts.length > 1 ? parts.map(fill) : [];
+    return said.length && said.every(Boolean) ? said.join("-") : undefined;
+  }
+  return text.replace(/[\p{L}\p{M}]+(?:'[\p{L}\p{M}]+)*/gu, (word) => fill(word) ?? word);
 }

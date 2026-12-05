@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-05T12:00:00Z",
+  "generatedAt": "2026-12-05T18:00:00Z",
   "title": "Design System: Playful AI",
   "extensions": {
     "colorMeta": {
@@ -79,57 +79,38 @@
           "rgb(245 245 243 / 0.88)"
         ]
       },
-      "live-green": {
-        "role": "primary",
-        "displayName": "Live Green",
-        "canonical": "#32d74b",
+      "voice-lavender": {
+        "role": "accent",
+        "displayName": "Voice Lavender",
+        "canonical": "#bfb3f3",
         "tonalRamp": [
-          "#0b3512",
-          "#11521c",
-          "#197327",
-          "#229634",
-          "#2bb840",
-          "#32d74b",
-          "#7fe58e",
-          "#c9f4cf"
-        ]
-      },
-      "fault-coral": {
-        "role": "secondary",
-        "displayName": "Fault Coral",
-        "canonical": "#ff6b5e",
-        "tonalRamp": [
-          "#3d1310",
-          "#5e1c17",
-          "#85281f",
-          "#b0372b",
-          "#d94d3f",
-          "#ff6b5e",
-          "#ff9f96",
-          "#ffd5d1"
+          "#2a2540",
+          "#3d3660",
+          "#554b85",
+          "#6f63a8",
+          "#8c80c9",
+          "#a699e2",
+          "#bfb3f3",
+          "#e3ddfb"
         ]
       }
     },
     "typographyMeta": {
-      "title": {
-        "displayName": "Title",
-        "purpose": "The greeting \"Hi, I’m Playful.\" in the open panel; once per panel."
-      },
       "body": {
         "displayName": "Body",
-        "purpose": "Text typed in the task box and its placeholder."
+        "purpose": "Text typed in the task box and its placeholder (“Ask Reze anything…”); the key field (placeholder “gsk_… or GLM key”)."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "The shortcut chip (\"⌥ Space\") and the text buttons in the line under the task box (\"Enable hold-to-talk\", \"Open microphone settings\")."
+        "purpose": "The text buttons in the line under the task box (“Enable hold-to-talk”, “Open microphone settings”, “Add Groq key”, “Add backup key”, “Remove key”); at 10.5px, +0.02em, Muted Ink, the keycap (“⌥ Space”, “Alt + Space”)."
       },
       "caption": {
         "displayName": "Caption",
-        "purpose": "The one line under the task box, one line with an ellipsis: a hint in Muted Ink (\"Hold ⌥ Space and talk, or type a task.\"), or a voice result or the honest reply after a task is asked, in Eye White."
+        "purpose": "The one line under the task box, one line with an ellipsis: a hint in Muted Ink (\"Answers come from Groq.\", \"Thinking…\" while a typed task waits), or a voice result, a typed task's answer or the key field's error (\"That doesn’t look like a Groq or GLM key.\"), in Eye White; an answer longer than the line shows in full on hover."
       },
       "voice-caption": {
         "displayName": "Voice Caption",
-        "purpose": "The caption under the notch: what was heard (in curly quotes), \"I didn’t catch that.\", or why voice can’t run (models missing, microphone refused, microphone lost, engine error). Centred, two lines at most."
+        "purpose": "The caption under the notch: what was heard (in curly quotes) until the answer starts, then the answer as it grows sentence by sentence; \"I didn’t catch that.\"; why voice can’t run (models missing, microphone refused, microphone lost, engine error); or Groq's plain-English reason there is no answer. Centred, two lines at most."
       }
     },
     "shadows": [
@@ -143,17 +124,17 @@
       {
         "name": "ease-out",
         "value": "cubic-bezier(0.22, 1, 0.36, 1)",
-        "purpose": "Settling and shrinking: lid opening, the dot's ring, the outline morphing back to a smaller shape."
+        "purpose": "Settling and shrinking: lid opening, the outline morphing back to a smaller shape."
       },
       {
         "name": "ease-expo",
         "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Arrivals and growing: the island emerging, the dot scaling in, the outline morphing to the caption or the panel."
+        "purpose": "Arrivals and growing: the island emerging, the outline morphing to the caption or the panel."
       },
       {
         "name": "ease-in-out",
         "value": "cubic-bezier(0.76, 0, 0.24, 1)",
-        "purpose": "Moving between two places: the eyes' glance and the voice bars' wave."
+        "purpose": "Moving between two places: the eyes' glance and the waveform's ripple."
       },
       {
         "name": "emerge",
@@ -166,18 +147,8 @@
         "purpose": "Launch: the eyes appear after the island."
       },
       {
-        "name": "dot-in",
-        "value": "420ms ease-expo 480ms; scale 0.3 to 1 with fade",
-        "purpose": "Dot arrival at launch and on each status change."
-      },
-      {
-        "name": "ring",
-        "value": "900ms ease-out 560ms; scale 1 to 2.8, opacity 0.5 to 0",
-        "purpose": "One soft ring per dot arrival; never loops."
-      },
-      {
         "name": "glance",
-        "value": "340ms ease-in-out; translateX +/-2px, held 0.9-1.4s, every 8-14s (first after 3-5s); held right (toward the voice bars) while listening, transcribing or speaking",
+        "value": "340ms ease-in-out; translateX +/-2px, held 0.9-1.4s, every 8-14s (first after 3-5s); held right (toward the waveform) while listening, transcribing, thinking or speaking",
         "purpose": "Idle life: the eyes look aside."
       },
       {
@@ -187,7 +158,7 @@
       },
       {
         "name": "morph-open",
-        "value": "420ms ease-expo; CSS d from the smaller notchPath to notchPath(400, 92) for the caption or notchPath(400, 156) for the panel",
+        "value": "420ms ease-expo; CSS d from the smaller notchPath to notchPath(340, 84) for the caption and the bare panel, notchPath(340, 106) for the panel with its line",
         "purpose": "The pill grows into the caption or the panel; the window grows first."
       },
       {
@@ -202,8 +173,8 @@
       },
       {
         "name": "voice-level",
-        "value": "60ms linear; scaleY 0.25 + level*0.55 (outer bars), 0.3 + level*0.7 (middle); level 0-1 at about 30 updates/s",
-        "purpose": "Listening: the voice bars follow the live microphone level. Starting (before the first microphone frame) they sit flat at 0.3, no level. Kept under reduced motion."
+        "value": "--amp = --level (0-1, about 30 updates/s), eased 70ms; bar height 0.15 + amp × e × w × 0.85 of 14px, e = 0.45/0.75/1/0.75/0.45",
+        "purpose": "Listening: the waveform follows the live microphone level under a gentle 700ms ripple. Starting (before the first microphone frame) amp is 0: five flat dots. Kept under reduced motion."
       },
       {
         "name": "voice-tail",
@@ -212,8 +183,8 @@
       },
       {
         "name": "voice-wave",
-        "value": "900ms ease-in-out infinite alternate (transcribing), 320ms (speaking); scaleY 0.35 to 1; bar delays 0/160/320ms",
-        "purpose": "Transcribing and speaking: the bars rise and fall out of step. Runs only while that phase lasts."
+        "value": "ripple --w 0.35 to 1, ease-in-out infinite alternate, travelling left to right: 700ms listening, 1100ms at amp 0.4 transcribing and thinking (180ms per bar), 460ms at amp 1 speaking (110ms per bar); amp changes ease 160ms ease-out (@property)",
+        "purpose": "The waveform's life while voice is busy: calm while working, lively while the answer streams and is spoken. Runs only while that phase lasts."
       },
       {
         "name": "caption-fade",
@@ -222,7 +193,7 @@
       },
       {
         "name": "caption-hold",
-        "value": "CAPTION_MS 4000ms after the reply finishes or for an unavailable reason; NOTHING_HEARD_MS 1500ms",
+        "value": "CAPTION_MS 4000ms after the last spoken sentence finishes or for an unavailable reason; NOTHING_HEARD_MS 1500ms",
         "purpose": "How long the voice caption stays."
       },
       {
@@ -233,7 +204,32 @@
       {
         "name": "reduced-motion",
         "value": "prefers-reduced-motion: reduce",
-        "purpose": "No keyframes, no morph, no glance or blink transitions, idle loop off, no voice-bar wave (bars rest at 0.3), no caption fade; the panel only fades. Listening bars still follow the level. Idle life also pauses while document.hidden."
+        "purpose": "No keyframes, no morph, no glance or blink transitions, idle loop off, no waveform ripple or height easing (a still shape per phase), no Return-glyph slide, no caption fade; the panel and the waveform only fade. Listening, the waveform still follows the level. Idle life also pauses while document.hidden."
+      },
+      {
+        "name": "fault-in",
+        "value": "420ms ease-out 480ms; opacity 0 to 1",
+        "purpose": "The fault ring's arrival; no ring, no scale, no loop."
+      },
+      {
+        "name": "voice-presence",
+        "value": "in 180ms, out 320ms ease-out; opacity",
+        "purpose": "The waveform fades into the empty right ear when voice starts and away when it ends, settling flat. Kept under reduced motion."
+      },
+      {
+        "name": "enter-glyph",
+        "value": "160ms ease-out; opacity 0 to 1, translateX -3px to 0",
+        "purpose": "The task box's Return glyph takes the keycap's place once there is something to send."
+      },
+      {
+        "name": "line-in",
+        "value": "outline 84 to 106, 420ms ease-expo; line opacity in 220ms after 160ms, out at once",
+        "purpose": "The open panel's one line appears only when it has something to say; the outline grows for it inside the same window."
+      },
+      {
+        "name": "keycap-swap",
+        "value": "160ms ease-out; keycap opacity out, Return glyph in",
+        "purpose": "Typing swaps how to talk for how to send, in the same spot."
       }
     ],
     "breakpoints": []
@@ -243,105 +239,89 @@
       "name": "Notch Island",
       "kind": "custom",
       "refersTo": "island",
-      "description": "The whole window at rest: the notch's outline widened to 260px, hardware black, eyes left and status dot right.",
-      "html": "<div class=\"ds-island\"><svg class=\"ds-island-shape\" viewBox=\"0 0 260 33\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 24 C6 28.97 10.03 33 15 33 L245 33 C249.97 33 254 28.97 254 24 L254 6 Q254 0 260 0 Z\"/></svg><div class=\"ds-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div><span class=\"ds-dot ds-dot-live\"></span></div>",
-      "css": ".ds-island { position: relative; width: 260px; height: 33px; } .ds-island-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; animation: ds-emerge 560ms cubic-bezier(0.16, 1, 0.3, 1) 120ms backwards; } .ds-eyes { position: absolute; top: 50%; left: 22px; display: flex; gap: 4px; transform: translate(-50%, -50%); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-island:hover .ds-eye { transform: scaleY(0.1); transition-duration: 70ms; } .ds-dot { position: absolute; top: 50%; right: 22px; width: 7px; height: 7px; border-radius: 50%; transform: translate(50%, -50%); } .ds-dot-live { background: #32d74b; } @keyframes ds-emerge { from { clip-path: inset(0 calc(50% - 92px)); } to { clip-path: inset(0); } } @media (prefers-reduced-motion: reduce) { .ds-island-shape { animation: none; } .ds-eye { transition: none; } }"
+      "description": "The whole window at rest: the notch's outline widened to 260px, hardware black, eyes left and an empty right ear.",
+      "html": "<div class=\"ds-island\"><svg class=\"ds-island-shape\" viewBox=\"0 0 260 33\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 24 C6 28.97 10.03 33 15 33 L245 33 C249.97 33 254 28.97 254 24 L254 6 Q254 0 260 0 Z\"/></svg><div class=\"ds-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div></div>",
+      "css": ".ds-island { position: relative; width: 260px; height: 33px; } .ds-island-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; animation: ds-emerge 560ms cubic-bezier(0.16, 1, 0.3, 1) 120ms backwards; } .ds-eyes { position: absolute; top: 50%; left: 22px; display: flex; gap: 4px; transform: translate(-50%, -50%); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-island:hover .ds-eye { transform: scaleY(0.1); transition-duration: 70ms; } @keyframes ds-emerge { from { clip-path: inset(0 calc(50% - 92px)); } to { clip-path: inset(0); } } @media (prefers-reduced-motion: reduce) { .ds-island-shape { animation: none; } .ds-eye { transition: none; } }"
     },
     {
       "name": "Task Panel",
       "kind": "custom",
       "refersTo": "island-open",
-      "description": "The island open: the same outline at 400 by 156; the eyes and dot stay in their ears; greeting on the 20px inset below, shortcut chip, task box, and one line (a hint, a voice result or the reply) with at most one text button.",
-      "html": "<div class=\"ds-panel\"><svg class=\"ds-panel-shape\" viewBox=\"0 0 400 156\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 147 C6 151.97 10.03 156 15 156 L385 156 C389.97 156 394 151.97 394 147 L394 6 Q394 0 400 0 Z\"/></svg><div class=\"ds-panel-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div><span class=\"ds-panel-dot\"></span><h1 class=\"ds-greeting\">Hi, I’m Playful.</h1><span class=\"ds-chip\"><svg viewBox=\"0 0 12 12\" fill=\"none\" stroke-width=\"1.3\" stroke-linecap=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"1\" width=\"4\" height=\"6.5\" rx=\"2\"/><path d=\"M2.5 6a3.5 3.5 0 0 0 7 0M6 9.5V11\"/></svg>⌥ Space</span><input class=\"ds-input ds-panel-input\" placeholder=\"Ask for a task…\" aria-label=\"Ask for a task\"><p class=\"ds-hint\">Hold ⌥ Space and talk, or type a task.</p></div>",
-      "css": ".ds-panel { position: relative; width: 400px; height: 156px; color: #f5f5f3; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-panel-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; } .ds-panel-eyes { position: absolute; left: 92px; top: 16px; display: flex; gap: 4px; transform: translate(-50%, -50%); } .ds-panel-dot { position: absolute; left: 308px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: #32d74b; transform: translate(-50%, -50%); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; } .ds-greeting { position: absolute; top: 46px; left: 20px; margin: 0; font-size: 17px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; } .ds-chip { position: absolute; top: 46px; right: 20px; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; background: #1c1c1e; color: #f5f5f3; font-size: 12px; font-weight: 500; } .ds-chip svg { width: 12px; height: 12px; stroke: rgb(245 245 243 / 0.42); } .ds-input { box-sizing: border-box; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: #1c1c1e; color: #f5f5f3; caret-color: #f5f5f3; font: inherit; font-size: 14px; outline: none; } .ds-input::placeholder { color: rgb(245 245 243 / 0.6); } .ds-input:focus-visible { box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24); } .ds-panel-input { position: absolute; top: 82px; left: 20px; width: 360px; } .ds-hint { position: absolute; top: 126px; left: 20px; right: 20px; margin: 0; color: rgb(245 245 243 / 0.6); font-size: 12px; line-height: 18px; }"
+      "description": "The island open: one focal element. A bare task box (“Ask Reze anything…”) with the ⌥ Space keycap at its end, 340 by 84; a line under it (here “Answers come from Groq.” with “Add Groq key”) only when there is something to say, and the outline grows to 106 for it. The eyes and the waveform stay in their ears. Black and white only.",
+      "html": "<div class=\"ds-panel\"><svg class=\"ds-panel-shape\" viewBox=\"0 0 340 106\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 97 C6 101.97 10.03 106 15 106 L325 106 C329.97 106 334 101.97 334 97 L334 6 Q334 0 340 0 Z\"/></svg><div class=\"ds-panel-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div><form class=\"ds-task\"><input class=\"ds-input\" placeholder=\"Ask Reze anything…\" aria-label=\"Ask for a task\" title=\"Only the text you say or type goes to Groq.\"><span class=\"ds-keycap\"><svg viewBox=\"0 0 12 12\" fill=\"none\" stroke-width=\"1.3\" stroke-linecap=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"1\" width=\"4\" height=\"6.5\" rx=\"2\"/><path d=\"M2.5 6a3.5 3.5 0 0 0 7 0M6 9.5V11\"/></svg><kbd>⌥ Space</kbd></span></form><p class=\"ds-hint\">Answers come from Groq. <button type=\"button\" class=\"ds-action\">Add Groq key</button></p></div>",
+      "css": ".ds-panel { position: relative; width: 340px; height: 106px; color: #f5f5f3; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-panel-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; } .ds-panel-eyes { position: absolute; left: 62px; top: 16px; display: flex; gap: 4px; transform: translate(-50%, -50%); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; } .ds-task { position: absolute; top: 40px; left: 14px; right: 14px; margin: 0; } .ds-input { box-sizing: border-box; width: 100%; height: 30px; padding: 0 92px 0 12px; border: 0; border-radius: 10px; background: #1c1c1e; color: #f5f5f3; caret-color: #f5f5f3; font: inherit; font-size: 13px; outline: none; } .ds-input::placeholder { color: rgb(245 245 243 / 0.6); } .ds-input:focus-visible { box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24); } .ds-keycap { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; gap: 6px; color: rgb(245 245 243 / 0.6); } .ds-keycap svg { width: 11px; height: 11px; stroke: rgb(245 245 243 / 0.42); } .ds-keycap kbd { display: flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.16); font: inherit; font-size: 10.5px; font-weight: 500; letter-spacing: 0.02em; } .ds-hint { position: absolute; top: 76px; left: 26px; right: 14px; margin: 0; color: rgb(245 245 243 / 0.6); font-size: 12px; line-height: 18px; white-space: nowrap; } .ds-action { margin-left: 4px; padding: 0; border: 0; background: none; color: #f5f5f3; font: inherit; font-weight: 500; text-decoration: underline; text-decoration-color: rgb(245 245 243 / 0.42); text-underline-offset: 2px; }"
     },
     {
       "name": "Eyes",
       "kind": "custom",
       "refersTo": "eye",
-      "description": "Two warm-white capsules in the left ear; they blink and glance now and then, and look right toward the voice bars while voice is busy (hover here previews a blink).",
+      "description": "Two warm-white capsules in the left ear; they blink and glance now and then, and look right toward the waveform while voice is busy (hover here previews a blink).",
       "html": "<div class=\"ds-eyes-demo\"><span class=\"ds-eye-c\"></span><span class=\"ds-eye-c\"></span></div>",
       "css": ".ds-eyes-demo { display: inline-flex; gap: 4px; padding: 11px 16px; background: #000000; border-radius: 9px; } .ds-eye-c { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-eyes-demo:hover .ds-eye-c { transform: scaleY(0.1); transition-duration: 70ms; } @media (prefers-reduced-motion: reduce) { .ds-eye-c { transition: none; } }"
     },
     {
-      "name": "Status Dot: Live",
+      "name": "Fault Mark",
       "kind": "custom",
-      "refersTo": "status-dot-live",
-      "description": "Connected. Scales in and sends out one soft ring.",
-      "html": "<span class=\"ds-dot-wrap\"><span class=\"ds-sdot ds-sdot-live\"></span></span>",
-      "css": ".ds-dot-wrap { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 32px; background: #000000; border-radius: 9px; } .ds-sdot { position: relative; width: 7px; height: 7px; border-radius: 50%; animation: ds-dot-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 480ms backwards; } .ds-sdot::after { content: \"\"; position: absolute; inset: 0; border-radius: 50%; background: inherit; opacity: 0; animation: ds-ring 900ms cubic-bezier(0.22, 1, 0.36, 1) 560ms; } .ds-sdot-live { background: #32d74b; } @keyframes ds-dot-in { from { opacity: 0; transform: scale(0.3); } } @keyframes ds-ring { from { opacity: 0.5; transform: scale(1); } to { opacity: 0; transform: scale(2.8); } } @media (prefers-reduced-motion: reduce) { .ds-sdot, .ds-sdot::after { animation: none; } }"
+      "refersTo": "fault-mark",
+      "description": "The right ear is empty at rest (macOS draws its own microphone dot). Only a broken link (“Not connected”) leaves a mark: a 7px hollow ring of Muted Ink. Shape, not hue.",
+      "html": "<span class=\"ds-fault-wrap\"><span class=\"ds-fault\"></span></span>",
+      "css": ".ds-fault-wrap { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 32px; background: #000000; border-radius: 9px; } .ds-fault { box-sizing: border-box; width: 7px; height: 7px; border: 1.5px solid rgb(245 245 243 / 0.6); border-radius: 50%; }"
     },
     {
-      "name": "Status Dot: Idle",
+      "name": "Voice Waveform",
       "kind": "custom",
-      "refersTo": "status-dot-idle",
-      "description": "Checking, or running outside the desktop app.",
-      "html": "<span class=\"ds-dot-wrap-i\"><span class=\"ds-sdot-i\"></span></span>",
-      "css": ".ds-dot-wrap-i { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 32px; background: #000000; border-radius: 9px; } .ds-sdot-i { width: 7px; height: 7px; border-radius: 50%; background: rgb(245 245 243 / 0.42); }"
-    },
-    {
-      "name": "Status Dot: Fault",
-      "kind": "custom",
-      "refersTo": "status-dot-fault",
-      "description": "Not connected.",
-      "html": "<span class=\"ds-dot-wrap-f\"><span class=\"ds-sdot-f\"></span></span>",
-      "css": ".ds-dot-wrap-f { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 32px; background: #000000; border-radius: 9px; } .ds-sdot-f { width: 7px; height: 7px; border-radius: 50%; background: #ff6b5e; }"
-    },
-    {
-      "name": "Voice Bars",
-      "kind": "custom",
-      "refersTo": "voice-bars",
-      "description": "Three warm-white bars in the right ear in place of the dot while voice is busy: flat while the microphone opens, then they follow its level while listening (and 250ms past release), and wave while transcribing (slow) and speaking (fast).",
-      "html": "<span class=\"ds-bars-wrap\"><span class=\"ds-bars\"><i></i><i></i><i></i></span></span>",
-      "css": ".ds-bars-wrap { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 32px; background: #000000; border-radius: 9px; } .ds-bars { display: flex; align-items: center; gap: 2px; height: 14px; } .ds-bars i { width: 2px; height: 14px; border-radius: 1px; background: #f5f5f3; transform: scaleY(0.3); } @media (prefers-reduced-motion: no-preference) { .ds-bars i { animation: ds-wave 900ms cubic-bezier(0.76, 0, 0.24, 1) infinite alternate; } .ds-bars i:nth-child(2) { animation-delay: 160ms; } .ds-bars i:nth-child(3) { animation-delay: 320ms; } } @keyframes ds-wave { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }"
+      "refersTo": "voice-waveform",
+      "description": "Five Voice Lavender bars in the right ear, only while voice is busy: flat dots while the microphone opens, the live level while listening, a calm ripple while transcribing and thinking, a lively one while the answer streams and is spoken; fades away when voice ends. Reduced motion: a still shape that only fades.",
+      "html": "<span class=\"ds-wave-wrap\"><span class=\"ds-wave\"><i></i><i></i><i></i><i></i><i></i></span></span>",
+      "css": ".ds-wave-wrap { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 32px; background: #000000; border-radius: 9px; } .ds-wave { display: flex; align-items: center; gap: 2px; height: 14px; } .ds-wave i { --e: 1; --d: 0ms; width: 2px; height: 14px; border-radius: 1px; background: #bfb3f3; transform: scaleY(calc(0.15 + var(--e) * 0.85)); } .ds-wave i:nth-child(1) { --e: 0.45; --d: -440ms; } .ds-wave i:nth-child(2) { --e: 0.75; --d: -330ms; } .ds-wave i:nth-child(3) { --d: -220ms; } .ds-wave i:nth-child(4) { --e: 0.75; --d: -110ms; } .ds-wave i:nth-child(5) { --e: 0.45; } @media (prefers-reduced-motion: no-preference) { .ds-wave i { animation: ds-ripple 460ms cubic-bezier(0.76, 0, 0.24, 1) var(--d) infinite alternate; } } @keyframes ds-ripple { from { transform: scaleY(calc(0.15 + var(--e) * 0.3)); } to { transform: scaleY(calc(0.15 + var(--e) * 0.85)); } }"
     },
     {
       "name": "Voice Caption",
       "kind": "custom",
       "refersTo": "voice-caption",
-      "description": "The island at 400 by 92 with what was heard centred under the notch, two lines at most. When the panel is open its words move into the panel's one line instead.",
-      "html": "<div class=\"ds-cap\"><svg class=\"ds-cap-shape\" viewBox=\"0 0 400 92\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 83 C6 87.97 10.03 92 15 92 L385 92 C389.97 92 394 87.97 394 83 L394 6 Q394 0 400 0 Z\"/></svg><div class=\"ds-cap-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div><span class=\"ds-cap-dot\"></span><p class=\"ds-cap-text\">I didn’t catch that.</p></div>",
-      "css": ".ds-cap { position: relative; width: 400px; height: 92px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-cap-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; } .ds-cap-eyes { position: absolute; left: 92px; top: 16px; display: flex; gap: 4px; transform: translate(-50%, -50%); } .ds-cap-dot { position: absolute; left: 308px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: #32d74b; transform: translate(-50%, -50%); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; } .ds-cap-text { position: absolute; top: 42px; left: 24px; right: 24px; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: #f5f5f3; font-size: 13px; line-height: 18px; text-align: center; }"
+      "description": "The island at 340 by 84 with what was heard centred under the notch, then the answer as it grows sentence by sentence, two lines at most. Escape clears it while voice is busy. When the panel is open its words move into the panel's one line instead.",
+      "html": "<div class=\"ds-cap\"><svg class=\"ds-cap-shape\" viewBox=\"0 0 340 84\" aria-hidden=\"true\"><path d=\"M0 0 Q6 0 6 6 L6 75 C6 79.97 10.03 84 15 84 L325 84 C329.97 84 334 79.97 334 75 L334 6 Q334 0 340 0 Z\"/></svg><div class=\"ds-cap-eyes\"><span class=\"ds-eye\"></span><span class=\"ds-eye\"></span></div><p class=\"ds-cap-text\">I didn’t catch that.</p></div>",
+      "css": ".ds-cap { position: relative; width: 340px; height: 84px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-cap-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000000; } .ds-cap-eyes { position: absolute; left: 62px; top: 16px; display: flex; gap: 4px; transform: translate(-50%, -50%); } .ds-eye { width: 6px; height: 10px; border-radius: 3px; background: #f5f5f3; } .ds-cap-text { position: absolute; top: 40px; left: 20px; right: 20px; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: #f5f5f3; font-size: 13px; line-height: 18px; text-align: center; }"
     },
     {
       "name": "Task Box",
       "kind": "input",
       "refersTo": "task-input",
-      "description": "Raised Black field, no border; focus is a faint 1px inset ring.",
-      "html": "<div class=\"ds-field-wrap\"><input class=\"ds-field\" placeholder=\"Ask for a task…\" aria-label=\"Ask for a task\"></div>",
-      "css": ".ds-field-wrap { width: 360px; padding: 20px; background: #000000; border-radius: 9px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-field { box-sizing: border-box; width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: #1c1c1e; color: #f5f5f3; caret-color: #f5f5f3; font: inherit; font-size: 14px; outline: none; transition: box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-field::placeholder { color: rgb(245 245 243 / 0.6); } .ds-field:focus-visible { box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24); }"
+      "description": "The panel's one focal element: Raised Black field, no border, placeholder “Ask Reze anything…”; focus is a faint 1px inset ring; the keycap sits at its end and gives way to a Dim Ink Return glyph once there is something to send. Tooltip “Only the text you say or type goes to Groq.” once a key is set. After “Add Groq key” or “Add backup key” the same field becomes a masked key field for a Groq or GLM key (placeholder “gsk_… or GLM key”, named “API key”); Return saves, Escape goes back.",
+      "html": "<div class=\"ds-field-wrap\"><input class=\"ds-field\" placeholder=\"Ask Reze anything…\" aria-label=\"Ask for a task\"></div>",
+      "css": ".ds-field-wrap { width: 360px; padding: 20px; background: #000000; border-radius: 9px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-field { box-sizing: border-box; width: 100%; height: 30px; padding: 0 30px 0 12px; border: 0; border-radius: 10px; background: #1c1c1e; color: #f5f5f3; caret-color: #f5f5f3; font: inherit; font-size: 13px; outline: none; transition: box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-field::placeholder { color: rgb(245 245 243 / 0.6); } .ds-field:focus-visible { box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.24); }"
     },
     {
-      "name": "Shortcut Chip",
-      "kind": "chip",
-      "refersTo": "shortcut-chip",
-      "description": "Raised Black capsule with a mic icon and the voice shortcut as the OS writes it. Informational, not a button.",
-      "html": "<div class=\"ds-chip-wrap\"><span class=\"ds-chip-s\"><svg viewBox=\"0 0 12 12\" fill=\"none\" stroke-width=\"1.3\" stroke-linecap=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"1\" width=\"4\" height=\"6.5\" rx=\"2\"/><path d=\"M2.5 6a3.5 3.5 0 0 0 7 0M6 9.5V11\"/></svg>⌥ Space</span></div>",
-      "css": ".ds-chip-wrap { display: inline-flex; padding: 16px 20px; background: #000000; border-radius: 9px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-chip-s { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; background: #1c1c1e; color: #f5f5f3; font-size: 12px; font-weight: 500; } .ds-chip-s svg { width: 12px; height: 12px; stroke: rgb(245 245 243 / 0.42); }"
+      "name": "Shortcut Keycap",
+      "kind": "custom",
+      "refersTo": "shortcut-keycap",
+      "description": "The voice shortcut as a key inside the task box's right end: Dim Ink mic, then an outlined (never filled) 18px key in Muted Ink. Tooltip says how to talk. Fades out while typing, for the Return glyph.",
+      "html": "<div class=\"ds-kc-wrap\"><span class=\"ds-kc-box\"><span class=\"ds-keycap\"><svg viewBox=\"0 0 12 12\" fill=\"none\" stroke-width=\"1.3\" stroke-linecap=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"1\" width=\"4\" height=\"6.5\" rx=\"2\"/><path d=\"M2.5 6a3.5 3.5 0 0 0 7 0M6 9.5V11\"/></svg><kbd>⌥ Space</kbd></span></span></div>",
+      "css": ".ds-kc-wrap { display: inline-flex; padding: 16px 20px; background: #000000; border-radius: 9px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-kc-box { position: relative; display: block; width: 200px; height: 30px; border-radius: 10px; background: #1c1c1e; } .ds-keycap { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; gap: 6px; color: rgb(245 245 243 / 0.6); } .ds-keycap svg { width: 11px; height: 11px; stroke: rgb(245 245 243 / 0.42); } .ds-keycap kbd { display: flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(245 245 243 / 0.16); font: inherit; font-size: 10.5px; font-weight: 500; letter-spacing: 0.02em; }"
     },
     {
       "name": "Hint Text Button",
       "kind": "button",
       "refersTo": "hint-action",
-      "description": "At most one, after the words in the line under the task box: \"Enable hold-to-talk\" or \"Open microphone settings\". Eye White Label type, underlined in Dim Ink, Eye White underline on hover, global focus outline.",
+      "description": "At most one, after the words in the line under the task box: \"Enable hold-to-talk\", \"Open microphone settings\", \"Add Groq key\", \"Add backup key\" or \"Remove key\" (forgets every key saved in the panel). Eye White Label type, underlined in Dim Ink, Eye White underline on hover, global focus outline.",
       "html": "<div class=\"ds-line-wrap\"><div class=\"ds-line\"><span>I can’t hear you.</span><button type=\"button\" class=\"ds-action\">Open microphone settings</button></div></div>",
       "css": ".ds-line-wrap { width: 360px; padding: 16px 20px; background: #000000; border-radius: 9px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; } .ds-line { display: flex; gap: 8px; margin: 0; color: rgb(245 245 243 / 0.6); font-size: 12px; line-height: 18px; white-space: nowrap; } .ds-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ds-action { flex: none; padding: 0; border: 0; border-radius: 3px; background: none; color: #f5f5f3; font: inherit; font-weight: 500; text-decoration: underline; text-decoration-color: rgb(245 245 243 / 0.42); text-underline-offset: 2px; cursor: pointer; } .ds-action:hover { text-decoration-color: currentColor; } .ds-action:focus-visible { outline: 2px solid #f5f5f3; outline-offset: 3px; }"
     }
   ],
   "narrative": {
     "northStar": "The notch, alive",
-    "overview": "The agent is a quiet presence that lives in the MacBook notch, not a window. Closed, the whole interface is one black island: the notch's own outline, widened just enough to give it two ears. The left ear holds a pair of eyes; the right ear holds one status dot. The resting pill carries no visible text and no chrome. A glance at the top of the screen should tell a power user mid-task that the agent is there and whether it is connected, and nothing more.\n\nOpen, the same outline grows down into a short panel (400 by 156). The eyes and the status dot stay exactly where they were in their ears; the panel unfolds beneath them: a one-line greeting, a voice-shortcut chip, one task box and one line under it that says how to talk, or shows the last voice result. It opens when the pointer rests on the pill or from the Dock, and closes when the pointer leaves or on Escape. Option+Space from any app never opens it or takes focus: it goes straight to voice. Hold it and talk (or, on a Mac without Accessibility permission, press once to start and again to stop). While voice is busy the status dot becomes three bars that sit flat until the microphone opens, then follow it, then wave while the speech is worked out and while the reply plays. What was heard shows as a caption: the outline grows down a little (400 by 92) and the words sit centred under the notch. Voice runs locally and works; doing tasks is not built yet, so a spoken or typed request gets the same honest \"not yet\", spoken aloud for voice.\n\nThe island is drawn in hardware black so it reads as continuous with the notch itself, on any wallpaper and in light or dark system appearance alike. Colour appears only as signal: warm white for the eyes and words, one live hue for \"connected\", one fault hue for errors, a dimmed white for everything in between, and one raised black under the task box and the shortcut chip. Motion is calm and rare: the pill grows out of the notch once at launch, the outline morphs open and shut on request, the eyes blink and glance now and then, and the voice bars move only while voice is busy. Nothing animates on its own without end: no pulsing, spinning or shimmering.\n\nThe same look ships on macOS and Windows, works fully offline (system fonts only, no remote assets), and hides itself over full-screen apps.",
+    "overview": "The agent is a quiet presence that lives in the MacBook notch, not a window. Closed, the whole interface is one black island: the notch's own outline, widened just enough to give it two ears. The left ear holds a pair of eyes; the right ear is empty at rest. macOS already draws its own green or orange privacy dot by the notch while the microphone is on, so the pill never adds a second dot: a healthy link shows nothing, and only a broken one leaves a small hollow ring. The resting pill carries no visible text and no chrome. A glance at the top of the screen should tell a power user mid-task that the agent is there, and nothing more.\n\nOpen, the same outline grows down just far enough for one thing: a bare task box (340 by 84), \"Ask Reze anything…\", with the voice shortcut as a keycap at its end. The eyes (and the waveform, while voice is busy) stay exactly where they were in their ears. A line appears under the box only when it has something to say (a voice result, a typed task's answer, an error, or a key or voice setup offer), and the outline grows a little further for it (340 by 106); with a key set and nothing to say there is no line. What is sent to Groq is the box's tooltip. It opens when the pointer rests on the pill or from the Dock, and closes when the pointer leaves or on Escape. Option+Space from any app never opens it or takes focus: it goes straight to voice. Hold it and talk (or, on a Mac without Accessibility permission, press once to start and again to stop). While voice is busy a lavender waveform fades into the right ear: five bars that sit flat until the microphone opens, then follow it, then ripple slowly while the speech is worked out and the answer is thought up, and quicker while the answer streams and is spoken; it fades away when voice is done. What was heard shows as a caption: the outline grows down a little (340 by 84) and the words sit centred under the notch; the answer then takes their place and grows sentence by sentence, each sentence spoken as soon as it is ready. While voice is busy, Escape from any app stops it. Listening, speech to text and speech run locally; answers come from Groq, and only the text of what was said or typed leaves the machine. A soft two-note chime marks the microphone opening and closing, and one low note a failure; Reze speaks nothing but its answer, never a filler while it thinks. The agent answers but cannot act on the computer yet, and says so when asked to.\n\nThe island is drawn in hardware black so it reads as continuous with the notch itself, on any wallpaper and in light or dark system appearance alike. Everything is black and white: warm white for the eyes and words, dimmed whites for secondary words and marks, and one raised black under the task box. The single hue is Voice Lavender, and it belongs to the voice waveform alone, so colour in the notch always means \"Reze is listening or talking\". Motion is calm and rare: the pill grows out of the notch once at launch, the outline morphs open and shut on request, the eyes blink and glance now and then, and the waveform moves only while voice is busy. Nothing animates on its own without end: no pulsing, spinning or shimmering.\n\nThe same look ships on macOS and Windows, works fully offline (system fonts only, no remote assets), and hides itself over full-screen apps.",
     "keyCharacteristics": [
-      "One surface: a 260-wide, menu-bar-tall black island centred on the notch, which morphs into a 400 by 92 caption or a 400 by 156 panel.",
+      "One surface: a 260-wide, menu-bar-tall black island centred on the notch, which morphs into a 340 by 84 caption or a 340 by 84 panel (106 with its line). The window is always 340 wide; only its height changes, and it lets clicks through to the menu bar unless the panel is open.",
       "The notch's own geometry: flat top, concave flares, straight sides, rounded bottom, closed and open.",
-      "Two eyes left, one status dot (or three voice bars) right, fixed in their ears in every size; no visible text on the resting pill. Captioned: one centred line or two of what was heard. Open: greeting, shortcut chip, task box, one line (with at most one text button) unfold below them.",
-      "One live hue and one fault hue; everything else is black, raised black or warm white.",
-      "Calm motion: one-shot arrivals, a single path morph, occasional idle life, voice bars that move only while voice is busy; under reduced motion the panel and caption only appear and fade, and the bars wave no more."
+      "Two eyes left; the right ear empty at rest, holding the voice waveform while voice is busy (or a hollow ring when the link is broken); both fixed in their ears in every size; no visible text on the resting pill. Captioned: one centred line or two of what was heard, then of the answer. Open: one task box with a keycap at its end, and one line (with at most one text button) only when there is something to say.",
+      "Black and white, with one hue, Voice Lavender, for the voice waveform only.",
+      "Calm motion: one-shot arrivals, a single path morph, occasional idle life, a waveform that moves only while voice is busy; under reduced motion the panel, caption and waveform only appear and fade, and nothing travels."
     ],
     "rules": [
       {
-        "name": "The Two Signals Rule",
-        "body": "One live hue, one fault hue, nothing else. A new state reuses Live Green, Fault Coral or Dim Ink; it never introduces a third hue.",
+        "name": "The One Hue Rule",
+        "body": "Black and white, plus Voice Lavender for the voice waveform only. Nothing else in the notch is coloured: no status green (macOS draws its own microphone dot), no error red (a fault is carried by shape and words), no lavender on text, buttons or focus. A new state is drawn in Eye White, Muted Ink or Dim Ink.",
         "section": "colors"
       },
       {
@@ -351,17 +331,17 @@
       },
       {
         "name": "The One Step Up Rule",
-        "body": "Raised Black is the only surface above the island, and only the task box and the shortcut chip get it. Nothing stacks a third level.",
+        "body": "Raised Black is the only surface above the island, and only the task box gets it. Nothing stacks a third level: the keycap inside the box is an outline, never a fill.",
         "section": "colors"
       },
       {
         "name": "The Silent Island Rule",
-        "body": "The resting pill shows no visible words. Status is carried by the dot (or the voice bars) and announced through a screen-reader-only `role=\"status\"` line: \"Playful AI: Opening the microphone\" / \"Listening\" / \"Working out what you said\" / \"Replying\" while voice is busy, otherwise \"Playful AI: \" and the voice caption when there is one, otherwise the link status (\"Connected\" / \"Checking\" / \"Desktop app only\" / \"Not connected\"). Words live only in the open panel and the voice caption.",
+        "body": "The resting pill shows no visible words. Voice is shown by the waveform, a broken link by the fault ring, and both are announced through a screen-reader-only `role=\"status\"` line: \"Reze: Opening the microphone\" / \"Listening\" / \"Working out what you said\" / \"Thinking\" / \"Replying\" while voice is busy; \"Reze: \" and the whole answer once spoken, or the voice caption, when there is one; otherwise \"Playful AI: \" and the link status (\"Connected\" / \"Checking\" / \"Desktop app only\" / \"Not connected\"). Words live only in the open panel and the voice caption.",
         "section": "typography"
       },
       {
         "name": "The Honest Line Rule",
-        "body": "The panel never claims a feature that is not built. Voice works: it listens, writes down what it heard and speaks a reply. Acting on a task does not, so every request, typed or spoken, gets the same reply: \"I can’t do tasks yet. My hands arrive in a later build.\" (shown under the task box, spoken aloud after a voice request). The line under the task box shows, in order: the voice result while there is one (the same words as the voice caption); the typed-task reply; \"I can’t hear you.\" with the text button \"Open microphone settings\" once the microphone was refused, until it works again; on a Mac in toggle mode with voice ready, \"Press ⌥ Space to talk, again to stop.\" with the text button \"Enable hold-to-talk\"; otherwise the hint: \"Hold ⌥ Space and talk, or type a task.\" in hold mode; \"Press ⌥ Space to talk and again to stop, or type a task.\" in toggle mode on Windows; \"Voice needs its models: run bun run voice:models.\" when the models are missing; \"⌥ Space is taken by another app, so voice can’t use it yet.\" when another app owns the shortcut; and \"Type a task and press Return.\" until the main process has reported voice status.",
+        "body": "The agent never claims a feature that is not built. It listens, writes down what it heard, answers through Groq and speaks the answer; it cannot act on the computer yet. When a request asks for an action and the model gives no words of its own, Reze answers \"I can’t <action> yet, but controlling your Mac is coming soon.\" (several actions joined by \" and \"; each written as what to do, with the named app in place of \"the app\" or added as \" in <app>\"). Nothing is ever executed. While the answer is on its way Reze says nothing: no spoken filler (\"Hmm.\" and \"One sec.\" were removed as grating); the waveform's thinking ripple is the only sign. With nothing to say it answers \"Sorry, I don’t have an answer for that.\" Without a Groq key both a spoken request and a typed task get \"I need a Groq key to answer. Add one in the panel.\" (spoken only for the spoken one); \"I can’t do tasks yet. My hands arrive in a later build.\" remains only outside the desktop app, where there is no brain. The line under the task box shows, in order: the voice result while there is one (the same words as the voice caption); \"That doesn’t look like a Groq or GLM key.\" in Eye White after the key field refuses what was entered; \"Only the text you say or type goes to Groq.\" while the key field shows; \"Thinking…\" in Muted Ink while a typed task waits, then its answer in Eye White (or why there is none, in Groq's plain words), shown, never spoken; when that reason (spoken or typed) is that Groq's limit is reached and no backup key is set, it carries the text button \"Add backup key\"; \"I can’t hear you.\" with the text button \"Open microphone settings\" once the microphone was refused, until it works again; on a Mac in toggle mode with voice ready, \"Press ⌥ Space to talk, again to stop.\" with the text button \"Enable hold-to-talk\"; \"Answers come from Groq.\" with the text button \"Add Groq key\" when no key is set; \"Only the text you say or type goes to Groq.\" with the text button \"Remove key\" when a Groq key was saved in the panel; a GLM backup key saved in the panel adds no line of its own; \"Voice needs its models: run bun run voice:models.\" when the models are missing; \"⌥ Space is taken by another app, so voice can’t use it yet.\" when another app owns the shortcut; and otherwise nothing: no line. A development key from `GROQ_API_KEY` leaves nothing to say. Once a GLM backup key is set, every one of those privacy lines and tooltips reads \"Only the text you say or type goes to Groq, or to GLM when Groq is busy.\" \"Only the text you say or type goes to Groq.\" is the task box's tooltip (and so its accessible description) once a key is set, and while the key field shows. How to talk (\"Hold ⌥ Space and talk, or type a task.\" in hold mode; \"Press ⌥ Space to talk and again to stop, or type a task.\" in toggle mode; \"Type a task and press Return.\" before voice status is known) is the keycap's tooltip, not a line.",
         "section": "typography"
       },
       {
@@ -371,30 +351,37 @@
       }
     ],
     "dos": [
-      "Do keep the two eyes in the left ear and the single status dot (or the voice bars) in the right ear, both on the 22px ear centre, at every size: they never travel, grow or hide when the window changes size.",
+      "Do keep the two eyes in the left ear and the voice waveform (or the fault ring) in the right ear, both on the 22px ear centre, at every size: they never travel, grow or hide when the window changes size.",
+      "Do place the ears and the outline from the window's centre line in CSS, never from a measured window width, so nothing jumps while the window resizes.",
       "Do keep the island Hardware Black (#000000) on every platform and system appearance.",
       "Do keep the notch's own outline (6px concave flares, 9px rounded bottom) when the pill changes size, and open by morphing that same path.",
-      "Do keep the open panel short and calm: greeting, shortcut chip, one task box, one line with at most one text button, inside 400 by 156.",
+      "Do keep the open panel to one focal element: the task box with its keycap, 340 by 84; grow to 106 only for a line that has something to say, with at most one text button.",
       "Do keep small text at 4.5:1 or above: Muted Ink is the dimmest a word may be, and Dim Ink is for non-text marks only.",
       "Do keep words in the open panel and the voice caption only, in the system face.",
-      "Do keep Raised Black for the task box and the shortcut chip only.",
-      "Do keep motion calm and one-shot: emerge once at launch, ring once per status change, morph once per open or close, blink and glance occasionally, and move the voice bars only while voice is busy.",
+      "Do keep Raised Black for the task box only.",
+      "Do keep motion calm and one-shot: emerge once at launch, morph once per open or close, blink and glance occasionally, and move the waveform only while voice is busy.",
+      "Do keep the panel black and white; lavender is for the waveform alone.",
       "Do open the panel only on hover or from the Dock.",
-      "Do turn the morph, idle life, the voice bars' wave and the caption's fade off under reduced motion, leaving only the panel's fade, and pause idle life while the window is hidden.",
+      "Do turn the morph, idle life, the waveform's ripple and the caption's fade off under reduced motion, leaving only the panel's and the waveform's fades, and pause idle life while the window is hidden.",
       "Do ship the same look on macOS and Windows, with system fonts and no remote fonts or assets.",
-      "Do hide the pill over full-screen apps and keep the Dock icon."
+      "Do hide the pill over full-screen apps and keep the Dock icon.",
+      "Do let clicks through to the menu bar whenever the panel is not open; only the open panel takes the pointer."
     ],
     "donts": [
       "Don't put visible text on the resting pill; words under the notch belong to the voice caption only.",
-      "Don't add pulsing or looping animation that runs on its own; the voice bars' wave is the only repeat, and only while voice is working out what was said or replying.",
+      "Don't add pulsing or looping animation that runs on its own; the waveform's ripple is the only repeat, and only while voice is listening, working out what was said, thinking or replying.",
+      "Don't put a status dot in the right ear: macOS draws its own microphone dot, and \"connected\" needs no mark.",
       "Don't let the voice shortcut open the panel or take focus.",
       "Don't let the caption push the panel aside: the open panel always wins, and the voice result moves into its one line.",
+      "Don't show a line just to fill space: no greeting, no standing hint, no privacy line when a key is set (that is the box's tooltip).",
       "Don't let the line under the task box wrap: it is one line, and long words end in an ellipsis so the text button stays in view.",
-      "Don't move the voice bars before the microphone delivers sound: while starting they sit flat.",
-      "Don't introduce a third signal hue beyond Live Green and Fault Coral.",
+      "Don't move the waveform before the microphone delivers sound: while starting it sits flat.",
+      "Don't introduce a hue beyond Voice Lavender, or use lavender for anything but the waveform.",
       "Don't add a shadow, border, blur or glow to the island.",
       "Don't place anything in the middle 179pt over the camera housing (the closed pill's middle, the top 32px of the caption and the open panel).",
-      "Don't present planned agent features (doing tasks) as working."
+      "Don't present planned agent features (acting on the computer) as working: the agent answers, and says plainly that it can’t act yet.",
+      "Don't fill the wait with speech: no \"Hmm.\" or \"One sec.\"; Reze speaks only its answer, and the waveform shows it is thinking.",
+      "Don't hold Escape when voice is idle: it is claimed globally only while voice is recording, thinking or speaking."
     ]
   }
 }

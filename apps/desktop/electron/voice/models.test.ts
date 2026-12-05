@@ -57,6 +57,11 @@ describe("model paths and sherpa-onnx configs", () => {
     expect(k.model).toBe(path.join(kokoroDir(root), "model.onnx"));
     expect(k.lexicon).toBe(path.join(kokoroDir(root), "lexicon-us-en.txt"));
   });
+  // Kokoro is the slow half (about real time on 2 threads); this Mac class has 4 performance cores.
+  test("kokoro synthesizes on 4 threads, parakeet stays on 2", () => {
+    expect(kokoroConfig(root).model.numThreads).toBe(4);
+    expect(parakeetConfig(root).modelConfig.numThreads).toBe(2);
+  });
   test("every path a config references is a file the spec downloads", () => {
     const p = parakeetConfig(root).modelConfig;
     const k = kokoroConfig(root).model.kokoro;

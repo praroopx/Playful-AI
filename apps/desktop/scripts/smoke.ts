@@ -21,8 +21,9 @@ const electron = Bun.spawn(["bunx", "electron", `--inspect=${MAIN_PORT}`, ".", `
   cwd: appDir,
   stdout: "ignore",
   stderr: "ignore",
-  // A shell that exports PLAYFUL_E2E must not switch the voice test hook on here.
-  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "PLAYFUL_E2E")),
+  // A shell that exports PLAYFUL_E2E must not switch the voice test hook on here, and the smoke test
+  // never talks to Groq: the development key (Bun loads .env.local) is not passed on.
+  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !["PLAYFUL_E2E", "GROQ_API_KEY", "ZHIPU_API_KEY"].includes(key))),
 });
 const done = (code: number) => {
   electron.kill();
@@ -119,7 +120,7 @@ const run = async <T = unknown>(expression: string): Promise<T> => {
 await send("Runtime.enable");
 await send("Log.enable");
 await send("Page.enable");
-await run("addEventListener('securitypolicyviolation', (e) => console.error('CSP violation:', e.violatedDirective, e.blockedURI))");
+await run("addEventListener('securitypolicyviolation', (e) => console.error('CSP violation:', e.violatedDirective, e.blockedURI, (e.sourceFile || '?') + ':' + e.lineNumber + ':' + e.columnNumber, e.sample || ''))");
 await send("Page.reload");
 await Bun.sleep(2500);
 // Only what happened during load counts; the checks below cause 404s on purpose.
@@ -135,16 +136,17 @@ const location = await run("location.href");
 check("loads the production build over app://", location === APP_URL, location);
 
 const box = await run<{ w: number; h: number; x: number; y: number; screenW: number }>("({ w: innerWidth, h: innerHeight, x: screenX, y: screenY, screenW: screen.width })");
-check("pill is 260px wide and menu-bar tall", box.w === 260 && box.h >= 30 && box.h <= 40, box);
+check("closed, the window is panel-wide (340) and menu-bar tall, the pill drawn in its middle", box.w === 340 && box.h >= 30 && box.h <= 40, box);
 check("pill sits at the top centre of the screen", box.y === 0 && Math.abs(box.x * 2 + box.w - box.screenW) <= 2, box);
 
 const info = await run<{ name?: string; version?: string }>("window.api.getAppInfo()");
 check("getAppInfo returns the app's identity", info?.name === "Playful AI" && info?.version === "0.1.0", info);
-check("status dot reads Connected", (await run("document.querySelector('[role=status]').textContent")) === "Playful AI: Connected");
+check("screen-reader status reads Connected", (await run("document.querySelector('[role=status]').textContent")) === "Playful AI: Connected");
 const apiKeys = await run<string[]>("Object.keys(window.api).sort()");
 check(
-  "window.api exposes only the nine bridge methods",
-  JSON.stringify(apiKeys) === '["cancelVoice","endVoiceAudio","getAppInfo","getVoiceStatus","onNotchOpenRequested","onVoiceEvent","requestVoiceAccess","sendVoiceAudio","setNotchMode"]',
+  "window.api exposes only the thirteen bridge methods",
+  JSON.stringify(apiKeys) ===
+    '["ask","cancelVoice","clearBrainKey","endVoiceAudio","getAppInfo","getBrainStatus","getVoiceStatus","onNotchOpenRequested","onVoiceEvent","requestVoiceAccess","sendVoiceAudio","setBrainKey","setNotchMode"]',
   apiKeys,
 );
 // `registered` is false when another copy (say, a dev run) already holds the shortcut, so only its shape is checked.
@@ -154,21 +156,29 @@ check(
   voice?.accelerator === "Alt+Space" && typeof voice.registered === "boolean" && ["hold", "toggle"].includes(voice.mode ?? "") && ["ready", "missing"].includes(voice.models ?? ""),
   voice,
 );
-const sizeAfter = (mode: string) => `window.api.setNotchMode('${mode}').then(() => new Promise((r) => setTimeout(() => r({ w: innerWidth, h: innerHeight }), 300)))`;
-const opened = await run<{ w: number; h: number }>(sizeAfter("open"));
-check("opening grows the window to the 400 x 156 panel", opened?.w === 400 && opened?.h === 156, opened);
-const captioned = await run<{ w: number; h: number }>(sizeAfter("caption"));
-check("the voice caption sizes the window to 400 x 92", captioned?.w === 400 && captioned?.h === 92, captioned);
+// macOS resizes the window asynchronously: wait (up to 2 s) until it reaches the expected size, then report it.
+const sizeAfter = (mode: string, ready: string) =>
+  `window.api.setNotchMode('${mode}').then(() => new Promise((r) => { const end = performance.now() + 2000; const tick = () => ((${ready}) || performance.now() > end ? r({ w: innerWidth, h: innerHeight }) : setTimeout(tick, 25)); tick(); }))`;
+const opened = await run<{ w: number; h: number }>(sizeAfter("open", "innerWidth === 340 && innerHeight === 106"));
+check("opening grows the window to the 340 x 106 panel", opened?.w === 340 && opened?.h === 106, opened);
+const captioned = await run<{ w: number; h: number }>(sizeAfter("caption", "innerWidth === 340 && innerHeight === 84"));
+check("the voice caption sizes the window to 340 x 84", captioned?.w === 340 && captioned?.h === 84, captioned);
 const rejected = await run<string>("window.api.setNotchMode({ width: 9999 }).then(() => 'accepted', (e) => String(e.message))");
 check("a window size from the page is rejected", typeof rejected === "string" && rejected.includes("Invalid IPC input"), rejected);
-const closed = await run<{ w: number }>(sizeAfter("closed"));
-check("closing shrinks the window back to the pill", closed?.w === 260, closed);
+const closed = await run<{ w: number; h: number }>(sizeAfter("closed", "innerHeight <= 40"));
+check("closing shrinks the window back to the pill's height, same width (no sideways jump)", closed?.w === 340 && (closed?.h ?? 99) <= 40, closed);
 const ended = await run<string>("window.api.endVoiceAudio(1).then(() => 'ok', (e) => String(e.message))");
 check("ending audio with no voice turn open is a harmless no-op", ended === "ok", ended);
 const badTurn = await run<string>("window.api.cancelVoice(-1).then(() => 'accepted', (e) => String(e.message))");
 check("a bad voice turn id is rejected", typeof badTurn === "string" && badTurn.includes("Invalid IPC input"), badTurn);
 const badAccess = await run<string>("window.api.requestVoiceAccess('https://example.com').then(() => 'accepted', (e) => String(e.message))");
 check("voice access requests only accept the two fixed actions", typeof badAccess === "string" && badAccess.includes("Invalid IPC input"), badAccess);
+const brain = await run<Record<string, unknown>>("window.api.getBrainStatus()");
+check("brain status says no key, and never carries a key", brain?.configured === false && brain?.source === "none" && JSON.stringify(Object.keys(brain ?? {}).sort()) === '["configured","fallback","model","source"]' && (brain?.fallback as { configured?: boolean })?.configured === false, brain);
+const badKey = await run<string>("window.api.setBrainKey('not-a-key').then(() => 'accepted', (e) => String(e.message))");
+check("only a Groq- or GLM-shaped key can be saved", typeof badKey === "string" && badKey.includes("Invalid IPC input"), badKey);
+const emptyTask = await run<string>("window.api.ask('   ').then(() => 'accepted', (e) => String(e.message))");
+check("an empty typed task is rejected", typeof emptyTask === "string" && emptyTask.includes("Invalid IPC input"), emptyTask);
 check("sending bad audio does not throw in the page", (await run("(window.api.sendVoiceAudio(1, new Float32Array([9])), 'sent')")) === "sent");
 check("no Node.js in the renderer", (await run("typeof require + typeof process")) === "undefinedundefined");
 

@@ -63,6 +63,7 @@ export function createNotchWindow(startUrl: string, preloadPath: string): Browse
     },
   });
   window.setAlwaysOnTop(true, "status");
+  window.setIgnoreMouseEvents(true, { forward: true }); // starts closed: clicks pass through (see placeNotchWindow)
   // On every desktop Space, but hidden over full-screen apps.
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
   lockToOrigin(window, originOf(startUrl));
@@ -75,4 +76,7 @@ export function createNotchWindow(startUrl: string, preloadPath: string): Browse
 /** Sizes and places the window for the closed pill or the open panel on the primary display. */
 export function placeNotchWindow(window: BrowserWindow, mode: NotchMode = "closed"): void {
   window.setBounds(notchBounds(screen.getPrimaryDisplay(), process.platform, mode));
+  // Only the open panel takes clicks. Closed or captioned, clicks fall through to the menu bar beneath the
+  // transparent sides; mouse moves are still forwarded, so hovering the pill still opens the panel.
+  window.setIgnoreMouseEvents(mode !== "open", { forward: true });
 }

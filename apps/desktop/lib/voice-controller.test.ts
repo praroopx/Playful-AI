@@ -27,11 +27,14 @@ class FakeNode {
 class FakeSource {
   onended: (() => void) | null = null;
   started = false;
+  /** The context time it was scheduled for. */
+  at = -1;
   stopped = false;
   buffer: unknown = null;
   connect() {}
-  start() {
+  start(at = 0) {
     this.started = true;
+    this.at = at;
   }
   stop() {
     this.stopped = true;
@@ -42,6 +45,7 @@ class FakeContext {
   modules: string[] = [];
   sources: FakeSource[] = [];
   destination = {};
+  currentTime = 0;
   constructor(
     readonly sampleRate: number,
     private readonly worklet: () => Promise<void>,
@@ -50,8 +54,8 @@ class FakeContext {
   createMediaStreamSource() {
     return { connect() {} };
   }
-  createBuffer() {
-    return { copyToChannel() {} };
+  createBuffer(_channels: number, length: number, sampleRate: number) {
+    return { copyToChannel() {}, duration: length / sampleRate };
   }
   createBufferSource() {
     const source = new FakeSource();
@@ -75,6 +79,7 @@ function setup() {
   const streams: FakeStream[] = [];
   const contexts: FakeContext[] = [];
   const nodes: FakeNode[] = [];
+  const sounds: string[] = [];
   let clock = 0;
   let timers: { at: number; fn: () => void; id: number }[] = [];
   let nextId = 1;
@@ -119,6 +124,7 @@ function setup() {
     },
     onLevel: (level) => levels.push(level),
     onPhase: (input) => phases.push(input),
+    earcons: { play: (sound) => void sounds.push(sound), dispose: () => void sounds.push("disposed") },
   });
 
   const handle = (event: VoiceEvent) => controller.handle(event);
@@ -135,7 +141,7 @@ function setup() {
     await settle();
   };
 
-  return { controller, handle, frame, advance, listen, media, log, sent, phases, levels, streams, contexts, nodes };
+  return { controller, handle, frame, advance, listen, media, log, sent, phases, levels, streams, contexts, nodes, sounds };
 }
 
 let t: ReturnType<typeof setup>;
@@ -177,9 +183,11 @@ describe("VoiceController: capture", () => {
     expect(t.levels.at(-1)).toBe(0);
   });
 
-  test("status-changed leaves the microphone open", async () => {
+  test("status-changed, thinking and answer leave the microphone open", async () => {
     await t.listen(1);
     t.handle({ type: "status-changed" });
+    t.handle({ type: "thinking" });
+    t.handle({ type: "answer", text: "late" });
     expect(t.streams[0].track.stopped).toBe(false);
   });
 });
@@ -352,10 +360,12 @@ describe("VoiceController: failures cancel the turn", () => {
 });
 
 describe("VoiceController: playback", () => {
-  const speaking = { type: "speaking", sampleRate: 24_000, samples: new Float32Array(240) } as const;
+  // 240 samples at 24 kHz: 10 ms of speech.
+  const sentence = (last: boolean, length = 240) => ({ type: "speaking", sampleRate: 24_000, samples: new Float32Array(length), last }) as const;
+  const speaking = sentence(true);
 
   test("an empty reply (nothing speakable) ends at once without opening audio (review finding 2)", () => {
-    t.handle({ type: "speaking", sampleRate: 24_000, samples: new Float32Array(0) });
+    t.handle(sentence(true, 0));
     expect(t.contexts).toHaveLength(0);
     expect(t.phases).toEqual([{ type: "playbackEnded" }]);
   });
@@ -369,17 +379,117 @@ describe("VoiceController: playback", () => {
     expect(t.phases).toEqual([{ type: "playbackEnded" }]);
   });
 
-  test("a new listening stops a playing reply", async () => {
+  test("sentences queue back to back in one context, each starting where the previous ends", () => {
+    t.handle(sentence(false));
+    t.handle(sentence(false));
+    t.handle(sentence(true));
+    expect(t.contexts).toHaveLength(1);
+    const [a, b, c] = t.contexts[0].sources;
+    expect([a.at, b.at, c.at].map((at) => Math.round(at * 1000))).toEqual([0, 10, 20]);
+    a.onended?.();
+    b.onended?.();
+    expect(t.phases).toEqual([]);
+    c.onended?.();
+    expect(t.contexts[0].closed).toBe(true);
+    expect(t.phases).toEqual([{ type: "playbackEnded" }]);
+  });
+
+  test("a sentence that has played does not end the reply; the end is reported once, after the last", () => {
+    t.handle(sentence(false));
+    t.contexts[0].sources[0].onended?.(); // the next sentence is still being synthesized
+    expect(t.phases).toEqual([]);
+    expect(t.contexts[0].closed).toBe(false);
+    t.contexts[0].currentTime = 0.5;
+    t.handle(sentence(true));
+    expect(t.contexts).toHaveLength(1);
+    expect(t.contexts[0].sources[1].at).toBe(0.5); // a late sentence starts now, not in the past
+    t.contexts[0].sources[1].onended?.();
+    expect(t.phases).toEqual([{ type: "playbackEnded" }]);
+  });
+
+  test("an empty last chunk ends the reply once what is queued has played", () => {
+    t.handle(sentence(false));
+    t.handle(sentence(true, 0));
+    expect(t.phases).toEqual([]);
+    t.contexts[0].sources[0].onended?.();
+    expect(t.phases).toEqual([{ type: "playbackEnded" }]);
+  });
+
+  test("an empty last chunk after everything played ends the reply at once", () => {
+    t.handle(sentence(false));
+    t.contexts[0].sources[0].onended?.();
+    t.handle(sentence(true, 0));
+    expect(t.contexts[0].closed).toBe(true);
+    expect(t.phases).toEqual([{ type: "playbackEnded" }]);
+  });
+
+  for (const stop of [{ type: "cancelled" }, { type: "listening", turn: 2 }] as const) {
+    test(`${stop.type} stops the reply and drops the queue at once`, async () => {
+      t.handle(sentence(false));
+      t.handle(sentence(false));
+      t.handle(stop);
+      await settle();
+      const [a, b] = t.contexts[0].sources;
+      expect([a.stopped, b.stopped]).toEqual([true, true]);
+      expect([a.onended, b.onended]).toEqual([null, null]);
+      expect(t.contexts[0].closed).toBe(true);
+      t.handle(sentence(true, 0)); // a stray end after the stop: nothing was playing, so it ends at once
+      expect(t.phases.filter((p) => p.type === "playbackEnded")).toHaveLength(1);
+    });
+  }
+
+  test("an error mid-reply stops the speech already queued, so nothing plays that cannot be stopped (review finding 5)", () => {
     t.handle(speaking);
-    await t.listen(1);
+    t.handle({ type: "unavailable", reason: "brain-error", detail: "Groq had a problem answering. Try again." });
     expect(t.contexts[0].sources[0].stopped).toBe(true);
     expect(t.contexts[0].closed).toBe(true);
-    expect(t.phases).toEqual([]);
   });
 
   test("dispose stops a playing reply", () => {
     t.handle(speaking);
     t.controller.dispose();
     expect(t.contexts[0].sources[0].stopped).toBe(true);
+  });
+});
+
+describe("VoiceController: earcons", () => {
+  test("listening chirps up once, stopped chirps down once", async () => {
+    await t.listen(1);
+    expect(t.sounds).toEqual(["listen-start"]);
+    t.handle({ type: "stopped" });
+    t.handle({ type: "stopped" }); // a repeat while the tail runs is the same release
+    expect(t.sounds).toEqual(["listen-start", "listen-stop"]);
+  });
+
+  test("stopped with no microphone open makes no sound", () => {
+    t.handle({ type: "stopped" });
+    expect(t.sounds).toEqual([]);
+  });
+
+  test("main's unavailable (a brain error) plays the error sound once", () => {
+    t.handle({ type: "unavailable", reason: "brain-error", detail: "Groq is busy." });
+    expect(t.sounds).toEqual(["error"]);
+  });
+
+  test("a capture failure plays the error sound once", async () => {
+    t.media.getUserMedia = async () => {
+      throw Object.assign(new Error("no"), { name: "NotAllowedError" });
+    };
+    await t.listen(1);
+    expect(t.sounds).toEqual(["listen-start", "error"]);
+  });
+
+  test("cancelled, thinking, answer and speaking are silent", async () => {
+    await t.listen(1);
+    t.handle({ type: "cancelled" });
+    t.handle({ type: "thinking" });
+    t.handle({ type: "answer", text: "Hi." });
+    t.handle({ type: "speaking", sampleRate: 24_000, samples: new Float32Array(0), last: true });
+    expect(t.sounds).toEqual(["listen-start"]);
+  });
+
+  test("dispose closes the earcons", () => {
+    t.controller.dispose();
+    expect(t.sounds).toEqual(["disposed"]);
   });
 });

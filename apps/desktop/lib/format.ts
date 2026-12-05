@@ -2,7 +2,7 @@ import type { AppInfoState } from "./app-info";
 
 export type Tone = "live" | "idle" | "fault";
 
-/** What the status dot shows about the link to the main process. */
+/** The link to the main process: words for the status line, and its tone (only "fault" draws a mark). */
 export function bridgeStatus(state: AppInfoState): { label: string; tone: Tone } {
   switch (state.status) {
     case "ready":

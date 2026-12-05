@@ -1,4 +1,4 @@
-import type { AppInfo, DesktopApi } from "@desktop-agent/shared";
+import { BRAIN_MODEL, FALLBACK_MODEL, type AppInfo, type DesktopApi } from "@desktop-agent/shared";
 
 export const SAMPLE_APP_INFO: AppInfo = {
   name: "Playful AI",
@@ -6,6 +6,8 @@ export const SAMPLE_APP_INFO: AppInfo = {
   platform: "darwin",
   electron: "45.6.1",
 };
+
+const noFallback = { configured: false, source: "none", model: FALLBACK_MODEL } as const;
 
 /** A complete DesktopApi for tests; override only the methods a test cares about. */
 export function fakeDesktopApi(overrides: Partial<DesktopApi> = {}): DesktopApi {
@@ -19,6 +21,10 @@ export function fakeDesktopApi(overrides: Partial<DesktopApi> = {}): DesktopApi 
     endVoiceAudio: async () => {},
     cancelVoice: async () => {},
     requestVoiceAccess: async () => {},
+    getBrainStatus: async () => ({ configured: false, source: "none", model: BRAIN_MODEL, fallback: noFallback }),
+    setBrainKey: async () => ({ configured: true, source: "keychain", model: BRAIN_MODEL, fallback: noFallback }),
+    clearBrainKey: async () => ({ configured: false, source: "none", model: BRAIN_MODEL, fallback: noFallback }),
+    ask: async () => ({ ok: true, text: "An answer." }),
     ...overrides,
   };
 }

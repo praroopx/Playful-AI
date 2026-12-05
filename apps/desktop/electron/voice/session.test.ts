@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_UTTERANCE_SAMPLES, NOT_YET_REPLY, type VoiceEvent } from "@desktop-agent/shared";
-import { NOTHING_SPEAKABLE } from "./engine-protocol";
+import { MAX_UTTERANCE_SAMPLES, type VoiceEvent } from "@desktop-agent/shared";
+import { BrainError } from "../brain/brain";
+import type { ReplyPart } from "../brain/responder";
 import { MIN_SPEECH_SAMPLES, VoiceSession, type VoiceSessionDeps } from "./session";
 
 const speech = (n = MIN_SPEECH_SAMPLES) => new Float32Array(n).fill(0.1);
@@ -9,7 +10,9 @@ function setup(overrides: Partial<VoiceSessionDeps> = {}) {
   const events: VoiceEvent[] = [];
   let appEnded = 0;
   const transcribed: number[] = [];
-  const spoken: string[] = [];
+  const asked: string[] = [];
+  const busy: boolean[] = [];
+  const timers: { run: () => void; ms: number; cancelled: boolean }[] = [];
   const session = new VoiceSession({
     send: (event) => events.push(event),
     modelsReady: () => true,
@@ -18,9 +21,17 @@ function setup(overrides: Partial<VoiceSessionDeps> = {}) {
       transcribed.push(samples.length);
       return "turn on the lights";
     },
-    speak: async (text) => {
-      spoken.push(text);
-      return { samples: new Float32Array(24_000), sampleRate: 24_000 };
+    respond: async function* (transcript: string): AsyncIterable<ReplyPart> {
+      asked.push(transcript);
+      yield { answer: "Lights are a job for later." };
+      yield { audio: { samples: new Float32Array(24_000), sampleRate: 24_000 } };
+    },
+    busy: (b) => void busy.push(b),
+    now: () => 0,
+    later: (run, ms) => {
+      const timer = { run, ms, cancelled: false };
+      timers.push(timer);
+      return () => void (timer.cancelled = true);
     },
     endedByApp: () => appEnded++,
     warm: () => {},
@@ -31,33 +42,23 @@ function setup(overrides: Partial<VoiceSessionDeps> = {}) {
   const turn = () => events.reduce((id, e) => (e.type === "listening" ? e.turn : id), 0);
   const audio = (chunk: Float32Array, id = turn()) => session.addAudio(id, chunk);
   const finish = (id = turn()) => session.end(id);
-  return { session, events, types, transcribed, spoken, turn, audio, finish, appEnded: () => appEnded };
+  return { session, events, types, transcribed, asked, busy, timers, turn, audio, finish, appEnded: () => appEnded };
 }
 
 describe("VoiceSession", () => {
-  test("one turn: listen, stop, transcribe, caption, then speak the honest reply", async () => {
-    const { session, types, events, transcribed, spoken, audio, finish } = setup();
+  test("one turn: listen, stop, transcribe, caption, think, then stream the answer and its audio", async () => {
+    const { session, types, events, transcribed, asked, audio, finish } = setup();
     await session.start();
     audio(speech(8000));
     audio(speech(8000));
     session.stop();
     await finish();
-    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "speaking"]);
+    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "thinking", "answer", "speaking", "speaking"]);
     expect(events[3]).toEqual({ type: "heard", text: "turn on the lights" });
+    expect(events[5]).toEqual({ type: "answer", text: "Lights are a job for later." });
+    expect(events.filter((e) => e.type === "speaking").map((e) => e.type === "speaking" && [e.samples.length, e.last])).toEqual([[24_000, false], [0, true]]);
     expect(transcribed).toEqual([16_000]);
-    expect(spoken).toEqual([NOT_YET_REPLY]);
-  });
-
-  test("the fixed reply is synthesised once and reused, so later replies start at once", async () => {
-    const { session, spoken, types, audio, finish } = setup();
-    for (let turn = 0; turn < 2; turn++) {
-      await session.start();
-      audio(speech());
-      session.stop();
-      await finish();
-    }
-    expect(spoken).toEqual([NOT_YET_REPLY]);
-    expect(types().filter((t) => t === "speaking")).toHaveLength(2);
+    expect(asked).toEqual(["turn on the lights"]);
   });
 
   test("models missing: says so and never listens", async () => {
@@ -102,13 +103,13 @@ describe("VoiceSession", () => {
   });
 
   test("an empty transcript is 'nothing heard' and nothing is spoken", async () => {
-    const { session, types, spoken, audio, finish } = setup({ transcribe: async () => "  " });
+    const { session, types, asked, audio, finish } = setup({ transcribe: async () => "  " });
     await session.start();
     audio(speech());
     session.stop();
     await finish();
     expect(types()).toEqual(["listening", "stopped", "transcribing", "nothing-heard"]);
-    expect(spoken).toEqual([]);
+    expect(asked).toEqual([]);
   });
 
   test("past 30 seconds main stops listening itself and drops the overflow", async () => {
@@ -118,7 +119,7 @@ describe("VoiceSession", () => {
     expect(types()).toEqual(["listening", "stopped"]);
     session.stop(); // the key release arrives later: no second "stopped"
     await finish();
-    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "speaking"]);
+    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "thinking", "answer", "speaking", "speaking"]);
     expect(transcribed).toEqual([MAX_UTTERANCE_SAMPLES]);
   });
 
@@ -153,7 +154,7 @@ describe("VoiceSession", () => {
     audio(speech());
     session.stop();
     await finish();
-    expect(types().slice(-4)).toEqual(["stopped", "transcribing", "heard", "speaking"]);
+    expect(types().slice(-7)).toEqual(["stopped", "transcribing", "heard", "thinking", "answer", "speaking", "speaking"]);
   });
 
   test("a key release that arrives while transcribing does not drop the result", async () => {
@@ -164,7 +165,7 @@ describe("VoiceSession", () => {
     const ending = finish();
     session.stop();
     await ending;
-    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "speaking"]);
+    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "thinking", "answer", "speaking", "speaking"]);
   });
 
   test("end() without a stopped turn does nothing", async () => {
@@ -252,15 +253,83 @@ describe("VoiceSession", () => {
     expect(warmed).toBe(1); // no models: nothing to warm
   });
 
-  test("a reply with nothing speakable ends with an empty reply, so the caption still times out (review finding 2)", async () => {
-    const { session, types, events, audio, finish } = setup({ speak: async () => Promise.reject(new Error(NOTHING_SPEAKABLE)) });
+  test("a reply with no audio (nothing speakable) still ends with an empty last chunk, so the caption times out", async () => {
+    const { session, events, audio, finish } = setup({
+      respond: async function* () {
+        yield { answer: "😀" };
+      },
+    });
     await session.start();
     audio(speech());
     session.stop();
     await finish();
-    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "speaking"]);
     const last = events.at(-1);
-    expect(last?.type === "speaking" && last.samples.length).toBe(0);
+    expect(last?.type === "speaking" && [last.samples.length, last.last]).toEqual([0, true]);
+  });
+
+  test("a brain failure shows its plain-English message", async () => {
+    const { session, events, busy, audio, finish } = setup({
+      respond: async function* (): AsyncIterable<ReplyPart> {
+        throw new BrainError("rate-limit", "Groq’s limit is reached. Try again in 12 seconds.");
+      },
+    });
+    await session.start();
+    audio(speech());
+    session.stop();
+    await finish();
+    expect(events.at(-1)).toEqual({ type: "unavailable", reason: "brain-error", detail: "Groq’s limit is reached. Try again in 12 seconds." });
+    expect(busy.at(-1)).toBe(false);
+  });
+
+  test("Escape (interrupt) mid-answer aborts the brain, says cancelled, and nothing more is sent", async () => {
+    let signal: AbortSignal | undefined;
+    let next: () => void = () => {};
+    const { session, types, busy, audio, finish } = setup({
+      respond: async function* (_t: string, s: AbortSignal): AsyncIterable<ReplyPart> {
+        signal = s;
+        yield { answer: "One." };
+        await new Promise<void>((resolve) => (next = resolve));
+        yield { answer: "One. Two." };
+      },
+    });
+    await session.start();
+    audio(speech());
+    session.stop();
+    const ending = finish();
+    await Bun.sleep(0);
+    session.interrupt();
+    next();
+    await ending;
+    expect(signal?.aborted).toBe(true);
+    expect(types()).toEqual(["listening", "stopped", "transcribing", "heard", "thinking", "answer", "cancelled"]);
+    expect(busy.at(-1)).toBe(false);
+  });
+
+  test("Escape while listening cancels the turn and frees the key", async () => {
+    const { session, types, appEnded } = setup();
+    await session.start();
+    session.interrupt();
+    expect(types()).toEqual(["listening", "cancelled"]);
+    expect(appEnded()).toBe(1);
+  });
+
+  test("Escape when nothing is happening does nothing", () => {
+    const { session, events } = setup();
+    session.interrupt();
+    expect(events).toEqual([]);
+  });
+
+  test("busy from listening until the reply has had time to play, so Escape is only claimed meanwhile", async () => {
+    const { session, busy, timers, audio, finish } = setup();
+    await session.start();
+    expect(busy).toEqual([true]);
+    audio(speech());
+    session.stop();
+    await finish();
+    expect(busy).toEqual([true]); // the reply is still playing in the renderer
+    expect(timers.at(-1)?.ms).toBeGreaterThanOrEqual(1000); // one second of audio
+    timers.at(-1)?.run();
+    expect(busy).toEqual([true, false]);
   });
 
   test("cancelling during the 250 ms tail tells the renderer (review finding 3)", async () => {
@@ -282,5 +351,47 @@ describe("VoiceSession", () => {
     answers[1](true);
     await second;
     expect(types()).not.toContain("listening");
+  });
+
+  test("sleep or unlock (cancel) during an answer aborts it and tells the renderer (review finding 1)", async () => {
+    let signal: AbortSignal | undefined;
+    let next: () => void = () => {};
+    const { session, types, busy, audio, finish } = setup({
+      respond: async function* (_t: string, s: AbortSignal): AsyncIterable<ReplyPart> {
+        signal = s;
+        yield { answer: "One." };
+        await new Promise<void>((resolve) => (next = resolve));
+      },
+    });
+    await session.start();
+    audio(speech());
+    session.stop();
+    const ending = finish();
+    await Bun.sleep(0);
+    session.cancel();
+    next();
+    await ending;
+    expect(signal?.aborted).toBe(true);
+    expect(types().at(-1)).toBe("cancelled");
+    expect(busy.at(-1)).toBe(false);
+  });
+
+  test("busy lasts until the last sentence has played, even when sentences arrive late (review finding 4)", async () => {
+    let clock = 0;
+    const second = { samples: new Float32Array(48_000), sampleRate: 24_000 }; // 2 s
+    const { session, timers, audio, finish } = setup({
+      now: () => clock,
+      respond: async function* (): AsyncIterable<ReplyPart> {
+        clock = 0;
+        yield { audio: second }; // plays 0-2 s
+        clock = 3000; // Kokoro was slow: the next sentence arrives after the first finished
+        yield { audio: second }; // plays 3-5 s
+      },
+    });
+    await session.start();
+    audio(speech());
+    session.stop();
+    await finish();
+    expect(timers.at(-1)?.ms).toBeGreaterThanOrEqual(2000); // released at about 5 s, not 4 s
   });
 });

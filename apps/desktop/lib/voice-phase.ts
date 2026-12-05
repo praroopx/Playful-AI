@@ -6,13 +6,17 @@ export const CAPTION_MS = 4000;
 export const NOTHING_HEARD_MS = 1500;
 
 /** "starting": main said listening but the microphone has not delivered a frame yet; "listening": it has. */
-export type VoicePhase = "idle" | "starting" | "listening" | "transcribing" | "heard" | "nothing-heard" | "speaking" | "unavailable";
+export type VoicePhase = "idle" | "starting" | "listening" | "transcribing" | "heard" | "thinking" | "nothing-heard" | "speaking" | "unavailable";
 
 export interface VoicePhaseState {
   phase: VoicePhase;
-  /** The transcript shown as a caption while heard or speaking. */
+  /** The transcript, shown as the caption until an answer arrives. */
   heard?: string;
+  /** The AI brain's answer so far; replaces the transcript in the caption. */
+  answer?: string;
   reason?: VoiceUnavailableReason;
+  /** brain-error only: main's plain-English reason. */
+  detail?: string;
   /** The reply finished playing; only then does the caption start its countdown. */
   replied?: boolean;
 }
@@ -25,7 +29,7 @@ export const VOICE_IDLE: VoicePhaseState = { phase: "idle" };
 /** What the pill shows for each voice event, playback end and caption timeout. */
 export function voicePhaseReducer(state: VoicePhaseState, input: VoicePhaseInput): VoicePhaseState {
   if (input.type === "listening") return { phase: "starting" };
-  if (input.type === "unavailable") return { phase: "unavailable", reason: input.reason };
+  if (input.type === "unavailable") return { phase: "unavailable", reason: input.reason, ...(input.detail ? { detail: input.detail } : {}) };
   if (state.phase === "unavailable") return input.type === "captionExpired" ? VOICE_IDLE : state; // until it has been read
   switch (input.type) {
     case "micLive":
@@ -40,13 +44,17 @@ export function voicePhaseReducer(state: VoicePhaseState, input: VoicePhaseInput
       return { phase: "transcribing" };
     case "heard":
       return { phase: "heard", heard: input.text };
+    case "thinking":
+      return { ...state, phase: "thinking" };
+    case "answer":
+      return state.phase === "thinking" || state.phase === "speaking" ? { ...state, answer: input.text } : state;
     case "nothing-heard":
       return { phase: "nothing-heard" };
     case "speaking":
-      return state.heard ? { phase: "speaking", heard: state.heard } : { phase: "speaking" };
+      return { ...state, phase: "speaking" }; // one event per sentence; the controller reports the end once
     case "playbackEnded":
       if (state.phase !== "speaking") return state;
-      return state.heard ? { phase: "heard", heard: state.heard, replied: true } : VOICE_IDLE;
+      return state.heard || state.answer ? { ...state, phase: "heard", replied: true } : VOICE_IDLE;
     case "captionExpired":
       return state.phase === "heard" || state.phase === "nothing-heard" ? VOICE_IDLE : state;
   }

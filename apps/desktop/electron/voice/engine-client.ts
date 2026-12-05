@@ -23,7 +23,11 @@ export interface EngineChild {
 export type ForkEngine = (entryPath: string, args: string[]) => EngineChild;
 
 const forkUtility: ForkEngine = (entryPath, args) =>
-  electron.utilityProcess.fork(entryPath, args, { serviceName: "Playful AI Speech", stdio: "pipe" }) as EngineChild;
+  electron.utilityProcess.fork(entryPath, args, {
+    serviceName: "Playful AI Speech",
+    stdio: "pipe",
+    env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.endsWith("_API_KEY"))), // speech never needs the brain's keys
+  }) as EngineChild;
 
 /** Three unexpected exits inside this window pause re-forking for the same length of time. */
 const CRASH_WINDOW_MS = 60_000;

@@ -71,7 +71,7 @@ export function kokoroConfig(root: string) {
   return {
     model: {
       kokoro: { model: f("model.onnx"), voices: f("voices.bin"), tokens: f("tokens.txt"), lexicon: f("lexicon-us-en.txt") },
-      numThreads: 2,
+      numThreads: 4,
       provider: "cpu",
       debug: false,
     },

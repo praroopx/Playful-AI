@@ -20,4 +20,11 @@ export const IPC_CHANNELS = {
   voiceCancel: "voice:cancel",
   /** renderer → main: open the Accessibility prompt or the microphone privacy settings. */
   voiceRequestAccess: "voice:request-access",
+  /** renderer → main: whether a Groq key and a GLM backup key are set (never the keys). */
+  getBrainStatus: "brain:get-status",
+  /** renderer → main: save (encrypted) a Groq or GLM key, or delete the saved keys. */
+  setBrainKey: "brain:set-key",
+  clearBrainKey: "brain:clear-key",
+  /** renderer → main: a typed task for the AI brain; returns the answer text. */
+  brainAsk: "brain:ask",
 } as const;
