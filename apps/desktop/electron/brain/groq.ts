@@ -76,7 +76,7 @@ export function createChatBrain({ key, fetch = globalThis.fetch, model, url, nam
   return {
     async *stream(system: string, history: BrainMessage[], signal: AbortSignal): AsyncIterable<BrainEvent> {
       const apiKey = key();
-      if (!apiKey) throw new BrainError("no-key", `I need a ${name} key to answer. Add one in the panel.`);
+      if (!apiKey) throw new BrainError("no-key", `I need a ${name} key to answer.`);
 
       // An idle timer, re-armed by every piece of the stream, so a reply that stalls mid-way also ends.
       const timeout = new AbortController();

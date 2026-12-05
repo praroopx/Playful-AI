@@ -106,9 +106,9 @@ describe("panelLine", () => {
     expect(line({ reply: { ok: false, message: "Groq is busy." } })).toEqual({ text: "Groq is busy.", strong: true, action: null });
     expect(line({ reply: "thinking", voice: { phase: "heard", heard: "hi" } })?.text).toBe("“hi”");
   });
-  test("without a key, answers are offered with a text button that opens the key field", () => {
-    expect(line({ brain: none })).toEqual({ text: "Answers come from Groq.", strong: false, action: { label: "Add Groq key", request: "add-key" } });
-    expect(line({ brain: none, reply: "not-yet" })).toEqual({ text: NOT_YET_REPLY, strong: true, action: null }); // the button would not fit beside it
+  test("without a key the panel stays bare: no \"Add Groq key\" button (the user removed it, 2026-12-05)", () => {
+    expect(line({ brain: none })).toBeNull();
+    expect(line({ brain: none, reply: "not-yet" })).toEqual({ text: NOT_YET_REPLY, strong: true, action: null });
   });
   test("with a key there is no line (what is sent is the box's tooltip), unless the key was saved in the panel and can be removed there", () => {
     expect(line({ brain: { ...none, configured: true, source: "keychain" } })).toEqual({

@@ -42,8 +42,8 @@ This downloads Parakeet (speech to text) and Kokoro (text to speech) from Huggin
 ### AI answers (Groq)
 
 1. Get a key at console.groq.com (the free tier is enough for one person).
-2. Open the panel (hover the pill), click **Add Groq key**, paste it, press Return. It is encrypted with your Mac's keychain and never shown again.
-3. For development you can instead put `GROQ_API_KEY=gsk_…` in `.env.local` at the repository root (Git ignores it); `bun run dev` and `bun run smoke:brain` load it. A packaged app ignores it.
+2. Put `GROQ_API_KEY=gsk_…` in `.env.local` at the repository root (Git ignores it); `bun run dev` and `bun run smoke:brain` load it. The panel has no "Add Groq key" button, and a packaged app ignores `.env.local`, so a packaged app cannot get a Groq key yet.
+3. A key saved earlier in the panel still works and is encrypted with your Mac's keychain; **Remove key** in the panel forgets it.
 4. **Optional free backup:** with a Groq key set, when Groq's free limit is reached (or Groq fails before it starts answering), Reze can answer with Zhipu's free GLM-4.7-Flash instead. It is never used without a Groq key. Get a key at z.ai (API keys), then paste it into the same key field (or set `ZHIPU_API_KEY` in `.env.local`). Your text then also goes to Z.ai when Groq is busy.
 
 ## Commands

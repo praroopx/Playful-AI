@@ -21,7 +21,7 @@ export function createFallbackBrain(entries: FallbackEntry[], now: () => number 
   return {
     async *stream(system: string, history: BrainMessage[], signal: AbortSignal): AsyncIterable<BrainEvent> {
       const ready = entries.filter((e) => e.available());
-      if (!ready.length) throw new BrainError("no-key", "I need an API key to answer. Add one in the panel.");
+      if (!ready.length) throw new BrainError("no-key", "I need an API key to answer.");
       const warm = ready.filter((e) => (coolUntil.get(e) ?? 0) <= now());
       const order = warm.length ? warm : ready; // everyone cooling down: try them anyway rather than refuse
       let last: unknown;

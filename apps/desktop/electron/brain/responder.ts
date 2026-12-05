@@ -7,7 +7,7 @@ import { redactSecrets } from "./guard";
 import { actionFallback } from "./replies";
 import { SpeechChunker, liveCaption, stripMarkdown } from "./sentences";
 
-export const NO_KEY_REPLY = "I need a Groq key to answer. Add one in the panel.";
+export const NO_KEY_REPLY = "I need a Groq key to answer.";
 /** The caption is updated at most this often while the answer streams. */
 const CAPTION_EVERY_MS = 50;
 const NO_ANSWER = "Sorry, I don’t have an answer for that.";

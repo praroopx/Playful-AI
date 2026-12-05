@@ -124,7 +124,6 @@ export function panelLine({ voice, status, label, platform, micDenied, reply, br
       action: { label: "Enable hold-to-talk", request: "accessibility" },
     };
   }
-  if (brain && !brain.configured) return { text: "Answers come from Groq.", strong: false, action: { label: "Add Groq key", request: "add-key" } };
   // A development key (GROQ_API_KEY) is not the panel's to remove, so it leaves nothing to say.
   if (brain?.source === "keychain") return { text: brainPrivacy(brain), strong: false, action: { label: "Remove key", request: "remove-key" } };
   if (status && label && (!status.registered || status.models === "missing")) return { text: voiceHint(status, label), strong: false, action: null };
