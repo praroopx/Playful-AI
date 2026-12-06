@@ -15,12 +15,18 @@
     "lint": "eslint .",
     "smoke": "bun scripts/smoke.ts",
     "smoke:voice": "bun scripts/smoke-voice.ts",
+    "smoke:pause": "bun scripts/smoke-pause.ts",
     "smoke:brain": "bun --env-file=../../.env.local scripts/smoke-brain.ts",
     "eval:brain": "bun --env-file=../../.env.local scripts/eval-brain.ts",
+    "eval:plan": "bun --env-file=../../.env.local scripts/eval-plan.ts",
+    "bench:automation": "bun scripts/bench-automation.ts",
+    "build:host": "bun native/build-host.ts",
     "typecheck": "bun check"
   },
   "dependencies": {
+    "@desktop-agent/agent-core": "workspace:*",
     "@desktop-agent/shared": "workspace:*",
+    "agent-desktop": "1.4.0",
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -13,19 +13,24 @@ const LEAVE_CLOSE_MS = 450;
 const CLOSE_MOTION_MS = 320;
 
 /** Window sizes from small to large; growing happens before the animation, shrinking after it. */
-const SIZE_RANK: Record<NotchMode, number> = { closed: 0, caption: 1, open: 2 };
+const SIZE_RANK: Record<NotchMode, number> = { closed: 0, caption: 1, open: 2, paused: 3 };
 
 /**
  * Owns the panel's open state and keeps the Electron window in step: the panel wins, then the voice
  * caption, then the closed pill. Grow = resize the window first, then animate; shrink = animate first,
- * then resize the window.
+ * then resize the window. While a task is paused the open panel is the taller paused card (P4).
  */
-export function useNotch(caption = false) {
+export function useNotch(caption = false, taskPaused = false) {
   const [state, dispatch] = useReducer(notchReducer, CLOSED);
   const [windowMode, setWindowMode] = useState<NotchMode>("closed");
   const [focusRequests, setFocusRequests] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const target: NotchMode = state.open ? "open" : caption ? "caption" : "closed";
+  const target: NotchMode = state.open ? (taskPaused ? "paused" : "open") : caption ? "caption" : "closed";
+  // Read by the Escape listener, which is set up once.
+  const paused = useRef(taskPaused);
+  useEffect(() => {
+    paused.current = taskPaused;
+  }, [taskPaused]);
   const current = useRef<NotchMode>("closed");
 
   useEffect(() => {
@@ -47,7 +52,8 @@ export function useNotch(caption = false) {
   }, [target]);
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && dispatch({ type: "escape" });
+    // P2/P3 rule: while a task is paused, Escape does nothing (the reducer keeps the panel as it is).
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && dispatch({ type: "escape", taskPaused: paused.current });
     window.addEventListener("keydown", onKey);
     const unsubscribe = getDesktopApi()?.onNotchOpenRequested(() => {
       dispatch({ type: "openRequested" });
@@ -65,8 +71,10 @@ export function useNotch(caption = false) {
   }, []);
 
   return {
-    /** True once the window is big enough to show the open panel. */
-    open: windowMode === "open",
+    /** True once the window is big enough to show the open panel (or the paused card). */
+    open: windowMode === "open" || windowMode === "paused",
+    /** True once the window is big enough for the paused card. */
+    pausedCard: windowMode === "paused",
     /** True once the window is big enough to show the voice caption (and the panel is not open). */
     caption: windowMode === "caption",
     /** Changes each time the Dock asks for the task box to take focus. */
@@ -75,5 +83,7 @@ export function useNotch(caption = false) {
     pointerLeave: () => later(LEAVE_CLOSE_MS, () => dispatch({ type: "leaveIntent" })),
     inputFocused: () => dispatch({ type: "inputFocused" }),
     inputBlurred: () => dispatch({ type: "inputBlurred" }),
+    /** The paused card's close control: hides the panel only. */
+    close: () => dispatch({ type: "closeRequested" }),
   };
 }

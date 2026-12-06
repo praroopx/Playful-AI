@@ -1,9 +1,11 @@
+import { CATALOG, type Executor, type Observation, runPlan, runTask } from "@desktop-agent/agent-core";
 import { type ActionRequest, type AskResult } from "@desktop-agent/shared";
 import { NOTHING_SPEAKABLE } from "../voice/engine-protocol";
-import { type Brain, BrainError } from "./brain";
+import { type Brain, BrainError, type ChatMessage, type ToolCall } from "./brain";
 import type { Conversation } from "./conversation";
-import { SYSTEM_PROMPT } from "./conversation";
+import { ACTING_PROMPT, PLAN_PROMPT, SYSTEM_PROMPT } from "./conversation";
 import { redactSecrets } from "./guard";
+import { EXPLORE_TOOL, PLAN_TOOL, catalogTools, createBrainPlanner, createReplanner, planTools } from "./planner";
 import { actionFallback } from "./replies";
 import { SpeechChunker, liveCaption, stripMarkdown } from "./sentences";
 
@@ -27,6 +29,19 @@ export type ResponderDeps = {
   onActions(requests: ActionRequest[]): void;
   /** Clock in ms (default performance.now). */
   now?(): number;
+  /** Task 10: how to act on this computer. Without it Reze only says honestly that it can't act yet. */
+  automation?: Automation;
+};
+
+export type Automation = {
+  executor: Executor;
+  /** Shows what will happen and resolves true only when the user pressed Return. */
+  confirm(text: string, signal: AbortSignal): Promise<boolean>;
+  neverRead: readonly string[];
+  /** Every executed, declined or refused step, for the action log. */
+  onStep?(step: Observation): void;
+  /** Cooperative Control (P3): runs plans so a person taking over pauses them. Without it plans run as in R3. */
+  cooperative?: { run(options: Parameters<typeof runPlan>[0]): Promise<{ say: string }> };
 };
 
 /** Every word shown, spoken or remembered goes through here: plain text, and nothing that looks like a secret. */
@@ -39,6 +54,37 @@ const safe = (text: string) => redactSecrets(stripMarkdown(text));
  */
 export function createResponder(deps: ResponderDeps) {
   const now = deps.now ?? (() => performance.now());
+  // Plan mode by default (Task 10, R3): the first call offers only submit_plan and explore.
+  const tools = deps.automation ? planTools(CATALOG) : undefined;
+  const system = deps.automation ? PLAN_PROMPT : SYSTEM_PROMPT;
+
+  /**
+   * Runs the task the brain started with `call`; returns what to say. submit_plan → runPlan (validated whole, every
+   * step resolved, judged by policy, confirmed if sensitive and verified; at most two re-plans). explore → the
+   * step-by-step loop (ReAct) for open-ended tasks. `caption` hears each step as it starts.
+   */
+  async function act(call: ToolCall, chat: ChatMessage[], signal: AbortSignal, caption?: (text: string) => void): Promise<string> {
+    const automation = deps.automation!;
+    const executor: Executor = {
+      ...automation.executor,
+      execute(name, args, stepSignal, target) {
+        const spec = CATALOG.find((s) => s.name === name);
+        if (spec && caption) caption(`${spec.describe(args, target)}…`);
+        return automation.executor.execute(name, args, stepSignal, target);
+      },
+    };
+    const context = { catalog: CATALOG, executor, confirm: automation.confirm, neverRead: automation.neverRead, signal, onStep: automation.onStep };
+    if (call.name === PLAN_TOOL) {
+      const replan = createReplanner({ brain: deps.brain, system, chat, tools: tools!, firstPlan: call.args });
+      const options = { ...context, plan: call.args, replan };
+      return (await (automation.cooperative ? automation.cooperative.run(options) : runPlan(options))).say;
+    }
+    if (call.name === EXPLORE_TOOL) {
+      const planner = createBrainPlanner({ brain: deps.brain, system: ACTING_PROMPT, chat, tools: catalogTools(CATALOG) });
+      return (await runTask({ ...context, planner })).say;
+    }
+    return "I can’t do that yet.";
+  }
   let noKeyAudio: Promise<Audio> | null = null;
 
   /** Speaks one chunk; text Kokoro cannot say keeps its caption and is skipped. */
@@ -110,14 +156,20 @@ export function createResponder(deps: ResponderDeps) {
     const run = async () => {
       const chunker = new SpeechChunker();
       const actions: ActionRequest[] = [];
+      const toolCalls: ToolCall[] = [];
       let raw = "";
       let shownAt = -Infinity;
-      for await (const event of deps.brain.stream(SYSTEM_PROMPT, history, stop.signal)) {
+      for await (const event of deps.brain.stream(system, history, stop.signal, tools)) {
         if (stop.signal.aborted) return;
+        if (event.type === "tool") {
+          toolCalls.push(event.call);
+          continue;
+        }
         if (event.type === "action") {
           actions.push(event.request);
           continue;
         }
+        if (event.type !== "text") continue;
         raw += event.delta;
         for (const chunk of chunker.push(event.delta)) speak(chunk);
         if (now() - shownAt >= CAPTION_EVERY_MS) {
@@ -128,6 +180,12 @@ export function createResponder(deps: ResponderDeps) {
       for (const chunk of chunker.flush()) speak(chunk);
       if (stop.signal.aborted) return;
       let answer = safe(raw);
+      if (toolCalls[0] && deps.automation) {
+        const done = await act(toolCalls[0], history, stop.signal, show);
+        if (stop.signal.aborted) return;
+        speak(done);
+        answer = [answer, safe(done)].filter(Boolean).join(" ");
+      }
       if (actions.length) {
         deps.onActions(actions); // handed on, never executed here
         if (!answer) speak((answer = actionFallback(actions))); // Reze's own words win when it gave some
@@ -166,11 +224,14 @@ export function createResponder(deps: ResponderDeps) {
     const history = [...deps.conversation.messages(), { role: "user" as const, content: question }];
     let text = "";
     const actions: ActionRequest[] = [];
+    const toolCalls: ToolCall[] = [];
     try {
-      for await (const event of deps.brain.stream(SYSTEM_PROMPT, history, signal)) {
+      for await (const event of deps.brain.stream(system, history, signal, tools)) {
         if (event.type === "action") actions.push(event.request);
-        else text += event.delta;
+        else if (event.type === "tool") toolCalls.push(event.call);
+        else if (event.type === "text") text += event.delta;
       }
+      if (toolCalls[0] && deps.automation && !signal.aborted) text = [text, await act(toolCalls[0], history, signal)].filter(Boolean).join(" ");
     } catch (error) {
       return { ok: false, message: error instanceof BrainError ? error.message : "Answers hit a snag. Try again." };
     }

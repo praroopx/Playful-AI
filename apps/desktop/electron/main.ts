@@ -1,5 +1,5 @@
 import { IPC_CHANNELS } from "@desktop-agent/shared/channels";
-import type { VoiceEvent } from "@desktop-agent/shared";
+import type { AutomationEvent, VoiceEvent } from "@desktop-agent/shared";
 import { app, BrowserWindow, globalShortcut, powerMonitor, safeStorage, screen, session, shell, systemPreferences } from "electron";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -8,9 +8,13 @@ import { createGroqBrain } from "./brain/groq";
 import { createZhipuBrain } from "./brain/zhipu";
 import { Conversation } from "./brain/conversation";
 import { createKeyStore } from "./brain/key-store";
+import type { AutomationControl } from "./automation/automation-ipc";
+import { CooperativeControl } from "./automation/cooperative";
+import { createPauseE2E } from "./automation/pause-e2e";
+import { HostClient } from "./automation/macos/host-client";
 import { createResponder } from "./brain/responder";
 import { registerIpcHandlers } from "./ipc";
-import type { NotchMode } from "./notch-layout";
+import { grantedMode, type NotchMode } from "./notch-layout";
 import { APP_SCHEME, handleAppProtocol, registerAppScheme } from "./protocol";
 import { getStartUrl, originOf } from "./security";
 import { MICROPHONE_SETTINGS_URL, watchUntil } from "./voice/access";
@@ -171,6 +175,35 @@ if (!app.requestSingleInstanceLock()) {
       accessWatch = watchUntil(switched, { everyMs: 2000, forMs: 120_000 });
     };
 
+    // Cooperative Control (Task 10, P3). reze-host starts only on first use: nothing runs automation yet (R4/R5 wire
+    // it into the responder), so until then Continue/Stop simply find no paused task.
+    const emitAutomation = (event: AutomationEvent) => notchWindow?.webContents.send(IPC_CHANNELS.automationEvent, event);
+    // A resumed run claims Escape for its whole life (voice may be idle), and gives it back when it ends.
+    const automationCancel = () => {
+      const controller = new AbortController();
+      const release = escapeKey.claim("automation", () => controller.abort());
+      return { signal: controller.signal, release };
+    };
+    // Test runs only (unpackaged + PLAYFUL_E2E=1): scripts/smoke-pause.ts drives the paused card (P4) with a fake
+    // task that touches nothing; then the real host is never started. scripts/smoke.ts checks the hook is absent.
+    const pauseE2E = !app.isPackaged && process.env.PLAYFUL_E2E === "1" ? createPauseE2E({ emit: emitAutomation, cancel: automationCancel }) : null;
+    if (pauseE2E) {
+      Object.assign(globalThis, {
+        __playfulPauseE2E: {
+          start: (question: boolean) => pauseE2E.start({ question }),
+          pausedId: () => pauseE2E.control.pausedId,
+          // As the Dock does: open the panel.
+          open: () => notchWindow?.webContents.send(IPC_CHANNELS.notchOpenRequested),
+        },
+      });
+    }
+    const host = process.platform === "darwin" && !pauseE2E ? new HostClient({ binary: path.join(app.getAppPath(), "native", "bin", `reze-host-darwin-${process.arch}`) }) : null;
+    const cooperative: AutomationControl =
+      pauseE2E?.control ??
+      (host
+        ? new CooperativeControl({ host, emit: emitAutomation, cancel: automationCancel })
+        : { resume: async () => ({ accepted: false }), stop: () => ({ accepted: false }), pausedId: null });
+    app.on("will-quit", () => void host?.stop());
     registerIpcHandlers(appOrigin, {
       voiceStatus: () => ({
         accelerator: pushToTalk.accelerator,
@@ -179,7 +212,8 @@ if (!app.requestSingleInstanceLock()) {
         models: modelsReady() ? "ready" : "missing",
       }),
       setNotchMode: (next) => {
-        mode = next;
+        // The tall paused card only while a task is really paused (P4).
+        mode = grantedMode(next, cooperative.pausedId !== null);
         if (notchWindow) placeNotchWindow(notchWindow, mode);
       },
       voiceAudio: (turn, chunk) => voice.addAudio(turn, chunk),
@@ -189,6 +223,7 @@ if (!app.requestSingleInstanceLock()) {
       setBrainKey: (key) => keyStore.save(key),
       clearBrainKey: () => keyStore.clear(),
       ask: (task) => responder.ask(task, AbortSignal.timeout(30_000)),
+      automation: cooperative,
       voiceRequestAccess: (request) => {
         if (request === "accessibility") return requestAccessibility();
         const url = MICROPHONE_SETTINGS_URL[process.platform];

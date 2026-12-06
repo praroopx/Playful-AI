@@ -13,8 +13,12 @@
     "lint": "bun run --filter @desktop-agent/desktop lint",
     "smoke": "bun run --filter @desktop-agent/desktop smoke",
     "smoke:voice": "bun run --filter @desktop-agent/desktop smoke:voice",
+    "smoke:pause": "bun run --filter @desktop-agent/desktop smoke:pause",
     "smoke:brain": "bun run --filter @desktop-agent/desktop smoke:brain",
     "eval:brain": "bun run --filter @desktop-agent/desktop eval:brain",
+    "eval:plan": "bun run --filter @desktop-agent/desktop eval:plan",
+    "bench:automation": "bun run --filter @desktop-agent/desktop bench:automation",
+    "build:host": "bun run --filter @desktop-agent/desktop build:host",
     "voice:models": "bun run --filter @desktop-agent/desktop voice:models",
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test"

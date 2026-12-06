@@ -41,3 +41,30 @@ test("dispose gives Escape back", () => {
   f.escape.dispose();
   expect(f.calls).toEqual(["register Escape", "unregister Escape"]);
 });
+
+test("several owners share Escape (voice and a resumed automation run): held while any claims it, every owner hears it", () => {
+  const f = fakes();
+  let automation = 0;
+  const release = f.escape.claim("automation", () => automation++);
+  f.escape.setBusy(true); // voice too: no second registration
+  f.press();
+  expect([f.pressed(), automation]).toEqual([1, 1]);
+  f.escape.setBusy(false); // voice done, automation still holds it
+  expect(f.calls).toEqual(["register Escape"]);
+  f.press();
+  expect([f.pressed(), automation]).toEqual([1, 2]);
+  release();
+  release(); // releasing twice is harmless
+  expect(f.calls).toEqual(["register Escape", "unregister Escape"]);
+});
+
+test("a stale release cannot drop a newer claim by the same owner", () => {
+  const f = fakes();
+  const first = f.escape.claim("automation", () => {});
+  let second = 0;
+  f.escape.claim("automation", () => second++);
+  first();
+  f.press();
+  expect(second).toBe(1);
+  expect(f.calls).toEqual(["register Escape"]);
+});

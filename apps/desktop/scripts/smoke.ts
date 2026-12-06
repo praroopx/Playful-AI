@@ -148,9 +148,9 @@ check("getAppInfo returns the app's identity", info?.name === "Playful AI" && in
 check("screen-reader status reads Connected", (await run("document.querySelector('[role=status]').textContent")) === "Playful AI: Connected");
 const apiKeys = await run<string[]>("Object.keys(window.api).sort()");
 check(
-  "window.api exposes only the thirteen bridge methods",
+  "window.api exposes only the sixteen bridge methods",
   JSON.stringify(apiKeys) ===
-    '["ask","cancelVoice","clearBrainKey","endVoiceAudio","getAppInfo","getBrainStatus","getVoiceStatus","onNotchOpenRequested","onVoiceEvent","requestVoiceAccess","sendVoiceAudio","setBrainKey","setNotchMode"]',
+    '["ask","cancelVoice","clearBrainKey","endVoiceAudio","getAppInfo","getBrainStatus","getVoiceStatus","onAutomationEvent","onNotchOpenRequested","onVoiceEvent","requestVoiceAccess","resumeAutomation","sendVoiceAudio","setBrainKey","setNotchMode","stopAutomation"]',
   apiKeys,
 );
 // `registered` is false when another copy (say, a dev run) already holds the shortcut, so only its shape is checked.
@@ -169,6 +169,11 @@ const captioned = await run<{ w: number; h: number }>(sizeAfter("caption", "inne
 check("the voice caption sizes the window to 340 x 84", captioned?.w === 340 && captioned?.h === 84, captioned);
 const rejected = await run<string>("window.api.setNotchMode({ width: 9999 }).then(() => 'accepted', (e) => String(e.message))");
 check("a window size from the page is rejected", typeof rejected === "string" && rejected.includes("Invalid IPC input"), rejected);
+// P4: main grants the tall paused card only while a task is really paused; otherwise the page gets the panel.
+const pausedRefused = await run<{ w: number; h: number }>(sizeAfter("paused", "innerWidth === 340 && (innerHeight === 106 || innerHeight === 196)"));
+check("the paused card's size is refused while no task is paused (the panel's size instead)", pausedRefused?.w === 340 && pausedRefused?.h === 106, pausedRefused);
+const noTask = await run<{ accepted?: boolean }>("window.api.resumeAutomation({ id: '6f1c0a52-3d1e-4b8a-9f00-1c2d3e4f5a6b' })");
+check("Continue with no paused task is refused", noTask?.accepted === false, noTask);
 const closed = await run<{ w: number; h: number }>(sizeAfter("closed", "innerHeight <= 40"));
 check("closing shrinks the window back to the pill's height, same width (no sideways jump)", closed?.w === 340 && (closed?.h ?? 99) <= 40, closed);
 const ended = await run<string>("window.api.endVoiceAudio(1).then(() => 'ok', (e) => String(e.message))");
@@ -213,7 +218,7 @@ check("microphone permission is allowed for the app (hold-to-talk)", mic === "gr
 
 check("no console errors or CSP violations while loading", loadProblems.length === 0, loadProblems);
 
-// The voice end-to-end hook (scripts/smoke-voice.ts) must not exist in a normal run.
+// The end-to-end hooks (scripts/smoke-voice.ts, scripts/smoke-pause.ts) must not exist in a normal run.
 // Any failure reaching main's inspector fails this check instead of throwing past done() and leaving Electron running.
 const hook = await (async () => {
   try {
@@ -226,7 +231,7 @@ const hook = await (async () => {
     const value = await Promise.race([
       new Promise<unknown>((resolve) => {
         mainSocket.onmessage = (m) => resolve(JSON.parse(String(m.data)).result?.result?.value);
-        mainSocket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "typeof globalThis.__playfulVoiceE2E", returnByValue: true } }));
+        mainSocket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "typeof globalThis.__playfulVoiceE2E + ' ' + typeof globalThis.__playfulPauseE2E", returnByValue: true } }));
       }),
       Bun.sleep(10_000).then(() => "timed out"),
     ]);
@@ -236,7 +241,7 @@ const hook = await (async () => {
     return `could not reach main: ${(error as Error).message}`;
   }
 })();
-check("the voice test hook is absent without PLAYFUL_E2E", hook === "undefined", hook);
+check("the voice and pause test hooks are absent without PLAYFUL_E2E", hook === "undefined undefined", hook);
 
 ws.close();
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll production checks passed.");

@@ -1,5 +1,5 @@
 import { ActionRequestSchema, BRAIN_MODEL } from "@desktop-agent/shared";
-import { type Brain, BrainError, type BrainEvent, type BrainMessage } from "./brain";
+import { type Brain, BrainError, type BrainEvent, type BrainMessage, type ToolSpec } from "./brain";
 
 /** Fixed hosts: a key is only ever sent to its own provider. */
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -74,7 +74,7 @@ export function createGroqBrain({ model = BRAIN_MODEL, url = GROQ_URL, ...rest }
 /** Streaming chat with one tool against any OpenAI-compatible API. */
 export function createChatBrain({ key, fetch = globalThis.fetch, model, url, name, body, timeoutMs = 15_000 }: ChatBrainOptions): Brain {
   return {
-    async *stream(system: string, history: BrainMessage[], signal: AbortSignal): AsyncIterable<BrainEvent> {
+    async *stream(system: string, history: BrainMessage[], signal: AbortSignal, tools?: ToolSpec[]): AsyncIterable<BrainEvent> {
       const apiKey = key();
       if (!apiKey) throw new BrainError("no-key", `I need a ${name} key to answer.`);
 
@@ -86,7 +86,8 @@ export function createChatBrain({ key, fetch = globalThis.fetch, model, url, nam
         timer = setTimeout(() => timeout.abort(), timeoutMs);
       };
       const both = AbortSignal.any([signal, timeout.signal]);
-      const calls: { name: string; args: string }[] = [];
+      const calls: { id: string; name: string; args: string }[] = [];
+      let usage: { prompt: number; completion: number } | undefined;
       try {
         let response: Response;
         try {
@@ -98,9 +99,9 @@ export function createChatBrain({ key, fetch = globalThis.fetch, model, url, nam
               model,
               stream: true,
               ...body,
-              tools: [ACTION_TOOL],
+              tools: tools ? tools.map((t) => ({ type: "function", function: t })) : [ACTION_TOOL],
               tool_choice: "auto",
-              messages: [{ role: "system", content: system }, ...history],
+              messages: [{ role: "system", content: system }, ...history.map(wireMessage)],
             }),
           });
         } catch {
@@ -123,12 +124,15 @@ export function createChatBrain({ key, fetch = globalThis.fetch, model, url, nam
 
         try {
           for await (const data of sseData(response.body, rearm)) {
-            const payload = JSON.parse(data) as { choices?: { delta?: StreamDelta }[]; error?: unknown };
+            const payload = JSON.parse(data) as { choices?: { delta?: StreamDelta }[]; error?: unknown; usage?: Usage; x_groq?: { usage?: Usage } };
+            const counted = payload.x_groq?.usage ?? payload.usage;
+            if (counted && typeof counted.prompt_tokens === "number") usage = { prompt: counted.prompt_tokens, completion: counted.completion_tokens ?? 0 };
             if (payload.error) throw new BrainError("server", `${name} had a problem answering. Try again.`);
             const delta = payload.choices?.[0]?.delta ?? {};
             if (delta.content) yield { type: "text", delta: delta.content }; // delta.reasoning is ignored on purpose
             for (const call of delta.tool_calls ?? []) {
-              const slot = (calls[call.index ?? 0] ??= { name: "", args: "" });
+              const slot = (calls[call.index ?? 0] ??= { id: "", name: "", args: "" });
+              if (call.id) slot.id = call.id;
               if (call.function?.name) slot.name = call.function.name;
               if (call.function?.arguments) slot.args += call.function.arguments;
             }
@@ -144,26 +148,46 @@ export function createChatBrain({ key, fetch = globalThis.fetch, model, url, nam
         clearTimeout(timer);
       }
 
-      for (const call of calls) {
-        if (call?.name !== ACTION_TOOL.function.name) continue;
+      for (const [index, call] of calls.entries()) {
+        if (!call) continue;
         let args: unknown;
         try {
-          args = JSON.parse(call.args);
+          args = JSON.parse(call.args || "{}");
         } catch {
           continue; // malformed: drop it rather than act on a guess
         }
+        if (tools) {
+          if (tools.some((t) => t.name === call.name)) yield { type: "tool", call: { id: call.id || `call_${index}`, name: call.name, args } };
+          continue;
+        }
+        if (call.name !== ACTION_TOOL.function.name) continue;
         const request = ActionRequestSchema.safeParse(args);
         if (request.success) yield { type: "action", request: request.data };
       }
+      if (usage) yield { type: "usage", promptTokens: usage.prompt, completionTokens: usage.completion };
     },
   };
 }
 
+type Usage = { prompt_tokens?: number; completion_tokens?: number };
 type StreamDelta = {
   content?: string;
   reasoning?: string;
-  tool_calls?: { index: number; function?: { name?: string; arguments?: string } }[];
+  tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
 };
+
+/** Our provider-neutral message in the OpenAI-compatible wire format. */
+function wireMessage(message: BrainMessage) {
+  if (message.role === "tool") return { role: "tool", tool_call_id: message.toolCallId, content: message.content };
+  if ("toolCalls" in message) {
+    return {
+      role: "assistant",
+      content: message.content,
+      tool_calls: message.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })),
+    };
+  }
+  return message;
+}
 
 /** Yields the `data:` payloads of a server-sent-event stream, joining lines split across chunks; stops at [DONE]. */
 async function* sseData(body: ReadableStream<Uint8Array>, onChunk: () => void): AsyncIterable<string> {

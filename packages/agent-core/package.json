@@ -1,0 +1,14 @@
+{
+  "name": "@desktop-agent/agent-core",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@desktop-agent/shared": "workspace:*"
+  }
+}

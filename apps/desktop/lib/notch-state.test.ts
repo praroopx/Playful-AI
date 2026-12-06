@@ -33,7 +33,19 @@ describe("notchReducer", () => {
   });
 
   test("Escape closes and blocks hover until the pointer leaves", () => {
-    expect(notchReducer(pinnedOpen, { type: "escape" })).toEqual(closedByUser);
+    expect(notchReducer(pinnedOpen, { type: "escape", taskPaused: false })).toEqual(closedByUser);
+  });
+
+  // P4 keeps the P2/P3 rule: while a task is paused, Escape does nothing (no stop, no resume, the panel stays).
+  test("Escape does nothing while a task is paused, open or closed", () => {
+    expect(notchReducer(pinnedOpen, { type: "escape", taskPaused: true })).toEqual(pinnedOpen);
+    expect(notchReducer(hoverOpen, { type: "escape", taskPaused: true })).toEqual(hoverOpen);
+    expect(notchReducer(CLOSED, { type: "escape", taskPaused: true })).toEqual(CLOSED);
+  });
+
+  test("the paused card's close control only hides the panel, and blocks hover until the pointer leaves", () => {
+    expect(notchReducer(pinnedOpen, { type: "closeRequested" })).toEqual(closedByUser);
+    expect(notchReducer(hoverOpen, { type: "closeRequested" })).toEqual(closedByUser);
   });
 
   test("hover does not reopen a panel the user just closed; leaving clears that", () => {

@@ -37,3 +37,10 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .next
 dist-electron
 next-env.d.ts
+
+# automation benchmark runs (the committed baseline is bench/baseline.json)
+apps/desktop/bench/latest.json
+
+# reze-host builds (from apps/desktop/native/build-host.ts)
+apps/desktop/native/bin/
+apps/desktop/bench/plan-eval-latest.json

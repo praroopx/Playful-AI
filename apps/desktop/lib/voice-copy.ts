@@ -81,6 +81,8 @@ export interface PanelLineInput {
   keyEntry: "editing" | "invalid" | null;
   /** Why the key was refused (keyErrorLine); shown while keyEntry is "invalid". */
   keyError?: string;
+  /** A paused task's line (Cooperative Control, P4): a resumed run going, or main's last words about it. */
+  task?: { text: string; strong: boolean } | null;
 }
 
 /** What a text button after the line does: open a system prompt or setting, or the key field (Groq or GLM), or forget the saved keys. */
@@ -99,7 +101,7 @@ export interface PanelLine {
  * reply; the voice setup offers; where answers come from; why voice can't run. Null when there is nothing to
  * say, so the panel stays a bare box: how to talk is its keycap, what is sent its tooltip.
  */
-export function panelLine({ voice, status, label, platform, micDenied, reply, brain, keyEntry, keyError }: PanelLineInput): PanelLine | null {
+export function panelLine({ voice, status, label, platform, micDenied, reply, brain, keyEntry, keyError, task }: PanelLineInput): PanelLine | null {
   const denied = voice.phase === "unavailable" && voice.reason === "microphone-denied";
   // Groq rate-limited (main says "Groq’s limit is reached…") and no backup brain: offer the key field for a GLM key.
   const failed = (text: string): PanelLine => ({
@@ -111,6 +113,7 @@ export function panelLine({ voice, status, label, platform, micDenied, reply, br
   if (caption) return voice.phase === "unavailable" && voice.reason === "brain-error" ? failed(caption) : { text: caption, strong: true, action: null };
   if (keyEntry === "invalid") return { text: keyError ?? NOT_A_KEY, strong: true, action: null };
   if (keyEntry) return { text: brainPrivacy(brain), strong: false, action: null };
+  if (task) return { text: task.text, strong: task.strong, action: null };
   if (reply === "thinking") return { text: "Thinking…", strong: false, action: null };
   if (reply === "not-yet") return { text: NOT_YET_REPLY, strong: true, action: null };
   if (reply) return reply.ok ? { text: reply.text, strong: true, action: null } : failed(reply.message);

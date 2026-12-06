@@ -3,7 +3,7 @@ import type { ActionRequest } from "@desktop-agent/shared";
 import { NOTHING_SPEAKABLE } from "../voice/engine-protocol";
 import { type Brain, BrainError, type BrainEvent } from "./brain";
 import { Conversation } from "./conversation";
-import { NO_KEY_REPLY, createResponder, type ReplyPart } from "./responder";
+import { type Automation, NO_KEY_REPLY, createResponder, type ReplyPart } from "./responder";
 
 const audio = (text: string) => ({ samples: new Float32Array(text.length), sampleRate: 24_000 });
 
@@ -20,7 +20,7 @@ function fakeBrain(events: BrainEvent[] | (() => never)): Brain & { seen: { syst
 }
 
 type Audio = { samples: Float32Array; sampleRate: number };
-type SetupOptions = { configured?: boolean; speak?: (t: string) => Promise<Audio>; now?: () => number };
+type SetupOptions = { configured?: boolean; speak?: (t: string) => Promise<Audio>; now?: () => number; automation?: Automation };
 
 function setup(brain: Brain, options: SetupOptions = {}) {
   const spoken: string[] = [];
@@ -38,6 +38,7 @@ function setup(brain: Brain, options: SetupOptions = {}) {
       }),
     onActions: (list) => actions.push(list),
     now: options.now ?? (() => 0),
+    automation: options.automation,
   });
   return { responder, spoken, actions, conversation };
 }
@@ -311,5 +312,92 @@ describe("responder", () => {
     });
     expect(await responder.ask("x", controller.signal)).toEqual({ ok: false, message: "That took too long to answer. Try again." });
     expect(conversation.messages()).toEqual([]);
+  });
+
+  describe("Task 10: acting on the computer", () => {
+    const executor = (log: string[]) => ({
+      execute: async (name: string, args: unknown) => (log.push(`${name} ${JSON.stringify(args)}`), { ok: true as const, detail: name === "open_app" ? "Spotify is open." : `${name} done` }),
+    });
+    const automation = (log: string[], confirm = async () => true): Automation => ({ executor: executor(log), confirm, neverRead: ["1Password"] });
+    /** A brain that answers the request with one plan (plan mode), and counts its calls. */
+    const actingBrain = (plan: unknown = { steps: [{ action: "open_app", args: { app: "Spotify" } }] }) => {
+      const calls: { tools: string[]; history: unknown[] }[] = [];
+      const brain: Brain = {
+        async *stream(_system, history, _signal, tools) {
+          calls.push({ tools: (tools ?? []).map((t) => t.name), history });
+          yield { type: "tool", call: { id: "c1", name: "submit_plan", args: plan } };
+        },
+      };
+      return { brain, calls };
+    };
+    test("a spoken request becomes ONE plan call: the plan runs locally and the verified result is spoken and remembered", async () => {
+      const log: string[] = [];
+      const { brain, calls } = actingBrain();
+      const { responder, spoken, conversation } = setup(brain, { automation: automation(log) });
+      const parts = await collect(responder.respond("open spotify", new AbortController().signal));
+      expect(log).toEqual(['open_app {"app":"Spotify"}']);
+      expect(calls).toHaveLength(1); // one brain call for the whole task
+      expect(calls[0]!.tools).toEqual(["submit_plan", "explore"]); // no per-step tools, no read_app
+      expect(answers(parts).at(-1)).toBe("Spotify is open.");
+      expect(spoken).toContain("Spotify is open.");
+      expect(conversation.messages()).toEqual([
+        { role: "user", content: "open spotify" },
+        { role: "assistant", content: "Spotify is open." },
+      ]);
+    });
+
+    test("a typed task acts the same way and returns the closing words", async () => {
+      const log: string[] = [];
+      const { responder } = setup(actingBrain().brain, { automation: automation(log) });
+      expect(await responder.ask("open spotify", new AbortController().signal)).toEqual({ ok: true, text: "Spotify is open." });
+      expect(log).toHaveLength(1);
+    });
+
+    test("while a step runs, the caption says what it is doing", async () => {
+      const { responder } = setup(actingBrain().brain, { automation: automation([]) });
+      const parts = await collect(responder.respond("open spotify", new AbortController().signal));
+      expect(answers(parts)).toContain("Open Spotify…");
+    });
+
+    test("explore hands an open-ended task to the step-by-step loop, which may read the app", async () => {
+      const log: string[] = [];
+      const seen: string[][] = [];
+      let turn = 0;
+      const brain: Brain = {
+        async *stream(_system, _history, _signal, tools) {
+          seen.push((tools ?? []).map((t) => t.name));
+          turn++;
+          if (turn === 1) yield { type: "tool", call: { id: "e", name: "explore", args: { goal: "find the export option" } } };
+          else if (turn === 2) yield { type: "tool", call: { id: "r", name: "read_app", args: { app: "Pages" } } };
+          else yield { type: "text", delta: "Export is under File." };
+        },
+      };
+      const { responder } = setup(brain, { automation: automation(log) });
+      expect(await responder.ask("where is export in pages", new AbortController().signal)).toEqual({ ok: true, text: "Export is under File." });
+      expect(seen[1]).toContain("read_app");
+      expect(log).toEqual(['read_app {"app":"Pages"}']);
+    });
+
+    test("an invalid plan runs nothing and is re-planned at most twice", async () => {
+      const log: string[] = [];
+      const { brain, calls } = actingBrain({ steps: [{ action: "run_shell", args: { cmd: "id" } }] });
+      const { responder } = setup(brain, { automation: automation(log) });
+      const result = await responder.ask("do the thing", new AbortController().signal);
+      expect(log).toEqual([]);
+      expect(calls).toHaveLength(3); // the plan, then two re-plans, then it stops
+      expect(result).toEqual({ ok: true, text: "I stopped: I couldn’t work out a safe way to do that." });
+    });
+
+    test("without automation the old honest reply stays: the brain gets no tools", async () => {
+      const seen: (number | undefined)[] = [];
+      const brain: Brain = {
+        async *stream(_s, _h, _sig, tools) {
+          seen.push(tools?.length);
+          yield { type: "text", delta: "Hi." };
+        },
+      };
+      await collect(setup(brain).responder.respond("hi", new AbortController().signal));
+      expect(seen).toEqual([undefined]);
+    });
   });
 });

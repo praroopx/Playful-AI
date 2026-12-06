@@ -27,4 +27,10 @@ export const IPC_CHANNELS = {
   clearBrainKey: "brain:clear-key",
   /** renderer → main: a typed task for the AI brain; returns the answer text. */
   brainAsk: "brain:ask",
+  /** main → renderer: Cooperative Control: a task paused because the user took over, resumed, or ended. */
+  automationEvent: "automation:event",
+  /** renderer → main: Continue a paused task (its id, and the answer about an uncertain step). Main decides. */
+  automationResume: "automation:resume",
+  /** renderer → main: Stop a paused task for good. */
+  automationStop: "automation:stop",
 } as const;

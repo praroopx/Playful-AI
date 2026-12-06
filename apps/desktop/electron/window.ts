@@ -76,7 +76,7 @@ export function createNotchWindow(startUrl: string, preloadPath: string): Browse
 /** Sizes and places the window for the closed pill or the open panel on the primary display. */
 export function placeNotchWindow(window: BrowserWindow, mode: NotchMode = "closed"): void {
   window.setBounds(notchBounds(screen.getPrimaryDisplay(), process.platform, mode));
-  // Only the open panel takes clicks. Closed or captioned, clicks fall through to the menu bar beneath the
+  // Only the open panel (or the paused card) takes clicks. Closed or captioned, clicks fall through to the menu bar beneath the
   // transparent sides; mouse moves are still forwarded, so hovering the pill still opens the panel.
-  window.setIgnoreMouseEvents(mode !== "open", { forward: true });
+  window.setIgnoreMouseEvents(mode !== "open" && mode !== "paused", { forward: true });
 }

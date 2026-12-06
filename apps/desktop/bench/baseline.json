@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-05T18:08:30.018Z",
+  "machine": {
+    "cpu": "Apple M2",
+    "os": "macOS 27.3",
+    "arch": "arm64"
+  },
+  "metrics": {
+    "spawn.floor": {
+      "label": "spawn floor (/usr/bin/true)",
+      "unit": "ms",
+      "n": 30,
+      "first": 2.79,
+      "p50": 1.61,
+      "p90": 1.94
+    },
+    "native.osascript.noop": {
+      "label": "osascript, no-op AppleScript",
+      "unit": "ms",
+      "n": 20,
+      "first": 46.15,
+      "p50": 43.41,
+      "p90": 44.63
+    },
+    "native.jxa.noop": {
+      "label": "osascript, no-op JXA",
+      "unit": "ms",
+      "n": 20,
+      "first": 34.56,
+      "p50": 33.89,
+      "p90": 35.34
+    },
+    "native.osascript.frontmost": {
+      "label": "osascript, System Events front app",
+      "unit": "ms",
+      "n": 15,
+      "first": 182.69,
+      "p50": 192.95,
+      "p90": 199.76,
+      "target": 30
+    },
+    "native.osascript.volume": {
+      "label": "osascript, read output volume",
+      "unit": "ms",
+      "n": 15,
+      "first": 183.44,
+      "p50": 193.94,
+      "p90": 291.24,
+      "target": 30
+    },
+    "native.open-Ra": {
+      "label": "open -Ra Finder (open_app's app check)",
+      "unit": "ms",
+      "n": 10,
+      "first": 32.25,
+      "p50": 10.38,
+      "p90": 14.2
+    },
+    "native.mdfind": {
+      "label": "mdfind in home (find_in_finder)",
+      "unit": "ms",
+      "n": 5,
+      "first": 69.98,
+      "p50": 70.19,
+      "p90": 80.57
+    },
+    "ax.agent-desktop.spawn": {
+      "label": "agent-desktop version (spawn)",
+      "unit": "ms",
+      "n": 15,
+      "first": 16.77,
+      "p50": 9.27,
+      "p90": 10.62
+    },
+    "ax.agent-desktop.list-apps": {
+      "label": "agent-desktop list-apps",
+      "unit": "ms",
+      "n": 10,
+      "first": 49.55,
+      "p50": 49.32,
+      "p90": 65.08
+    },
+    "ax.agent-desktop.read.dock": {
+      "label": "agent-desktop read Dock (20 nodes)",
+      "unit": "ms",
+      "n": 10,
+      "first": 180.46,
+      "p50": 177.34,
+      "p90": 181.07,
+      "target": 60
+    },
+    "ax.agent-desktop.read.finder-menubar": {
+      "label": "agent-desktop read Finder menu bar (~320 nodes)",
+      "unit": "ms",
+      "n": 10,
+      "first": 293.39,
+      "p50": 281.31,
+      "p90": 292.21,
+      "target": 60
+    },
+    "ax.agent-desktop.find.dock": {
+      "label": "agent-desktop find a Dock button (resolve)",
+      "unit": "ms",
+      "n": 10,
+      "first": 266.44,
+      "p50": 271.98,
+      "p90": 287.59,
+      "target": 50
+    },
+    "core.loop.3-steps": {
+      "label": "agent-core runTask, 3 steps, fakes (engine overhead)",
+      "unit": "ms",
+      "n": 200,
+      "first": 1.32,
+      "p50": 0.01,
+      "p90": 0.02
+    },
+    "cancel.running-step": {
+      "label": "Escape: abort a running step until its process has exited",
+      "unit": "ms",
+      "n": 10,
+      "first": 0.7,
+      "p50": 0.6,
+      "p90": 0.81,
+      "target": 100
+    },
+    "host.start": {
+      "label": "reze-host: spawn until ready (cold start)",
+      "unit": "ms",
+      "n": 10,
+      "first": 20.48,
+      "p50": 17.48,
+      "p90": 17.68
+    },
+    "host.ping": {
+      "label": "reze-host: ping round trip (floor)",
+      "unit": "ms",
+      "n": 50,
+      "first": 17.84,
+      "p50": 0.04,
+      "p90": 0.06
+    },
+    "host.frontmost": {
+      "label": "reze-host: front app (NSWorkspace)",
+      "unit": "ms",
+      "n": 50,
+      "first": 0.7,
+      "p50": 0.14,
+      "p90": 0.17,
+      "target": 30
+    },
+    "host.volume": {
+      "label": "reze-host: read volume (compiled AppleScript)",
+      "unit": "ms",
+      "n": 30,
+      "first": 153.1,
+      "p50": 0.29,
+      "p90": 0.33,
+      "target": 30
+    },
+    "host.read.dock": {
+      "label": "reze-host: read Dock (AX)",
+      "unit": "ms",
+      "n": 20,
+      "first": 47.98,
+      "p50": 1.21,
+      "p90": 1.52,
+      "target": 60
+    },
+    "host.read.finder-menubar": {
+      "label": "reze-host: read Finder menu bar (AX)",
+      "unit": "ms",
+      "n": 20,
+      "first": 80.03,
+      "p50": 32.53,
+      "p90": 34.31,
+      "target": 60
+    },
+    "host.find.dock": {
+      "label": "reze-host: find a Dock item (resolve)",
+      "unit": "ms",
+      "n": 20,
+      "first": 0.99,
+      "p50": 0.5,
+      "p90": 0.65,
+      "target": 50
+    },
+    "host.cancel": {
+      "label": "reze-host: Escape → cancelled step confirmed stopped",
+      "unit": "ms",
+      "n": 10,
+      "first": 2.41,
+      "p50": 1.72,
+      "p90": 2.34,
+      "target": 100
+    }
+  },
+  "sizes": {
+    "model.acting-prompt": {
+      "label": "acting system prompt, sent on every call (≈ chars/4)",
+      "unit": "tokens",
+      "value": 633
+    },
+    "model.tools": {
+      "label": "catalog tool schemas, sent on every call (≈ chars/4)",
+      "unit": "tokens",
+      "value": 854
+    },
+    "model.fixed-per-call": {
+      "label": "fixed payload per Groq call (≈ chars/4)",
+      "unit": "tokens",
+      "value": 1487
+    },
+    "coverage.dock.agent-desktop": {
+      "label": "Dock controls found by agent-desktop",
+      "unit": "nodes",
+      "value": 19
+    },
+    "coverage.dock.host": {
+      "label": "Dock controls found by reze-host",
+      "unit": "nodes",
+      "value": 18
+    },
+    "coverage.finder-menubar.agent-desktop": {
+      "label": "Finder menu bar controls found by agent-desktop",
+      "unit": "nodes",
+      "value": 299
+    },
+    "coverage.finder-menubar.host": {
+      "label": "Finder menu bar controls found by reze-host",
+      "unit": "nodes",
+      "value": 318
+    }
+  }
+}

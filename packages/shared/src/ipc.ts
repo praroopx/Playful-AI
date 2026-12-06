@@ -1,3 +1,4 @@
+import type { AutomationAnswer, AutomationEvent, AutomationResume, AutomationStop } from "./automation";
 import { z } from "./zod";
 import type { AskResult, BrainStatus } from "./brain";
 import type { VoiceAccessRequest, VoiceEvent, VoiceStatus } from "./voice";
@@ -13,8 +14,11 @@ export const AppInfoSchema = z.object({
 
 export type AppInfo = z.infer<typeof AppInfoSchema>;
 
-/** Input of setNotchMode: one of three named sizes, never a size, so the renderer can't move or resize the window freely. */
-export const NotchModeSchema = z.enum(["closed", "caption", "open"]);
+/**
+ * Input of setNotchMode: one of four named sizes, never a size, so the renderer can't move or resize the window freely.
+ * "paused" (the paused-task card, P4) is granted by main only while a task is actually paused.
+ */
+export const NotchModeSchema = z.enum(["closed", "caption", "open", "paused"]);
 export type NotchMode = z.infer<typeof NotchModeSchema>;
 
 /** The API the preload exposes to the renderer as `window.api`. */
@@ -42,6 +46,12 @@ export type DesktopApi = {
   clearBrainKey(): Promise<BrainStatus>;
   /** Sends a typed task to the AI brain; the answer is shown, not spoken. */
   ask(task: string): Promise<AskResult>;
+  /** Cooperative Control: calls `listener` when a task pauses (the user took over), resumes or ends; returns an unsubscribe. */
+  onAutomationEvent(listener: (event: AutomationEvent) => void): () => void;
+  /** Continue the paused task with this id (only main decides; a stale id is refused). */
+  resumeAutomation(request: AutomationResume): Promise<AutomationAnswer>;
+  /** Stop the paused task with this id, for good. */
+  stopAutomation(request: AutomationStop): Promise<AutomationAnswer>;
 };
 
 /** Validates data arriving over IPC; the renderer is untrusted, so main calls this before any handler logic. */

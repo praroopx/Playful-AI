@@ -1,4 +1,4 @@
-import type { DesktopApi, VoiceEvent } from "@desktop-agent/shared";
+import type { AutomationEvent, DesktopApi, VoiceEvent } from "@desktop-agent/shared";
 import { IPC_CHANNELS } from "@desktop-agent/shared/channels";
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -24,6 +24,10 @@ const api: DesktopApi = {
   setBrainKey: (key) => ipcRenderer.invoke(IPC_CHANNELS.setBrainKey, key),
   clearBrainKey: () => ipcRenderer.invoke(IPC_CHANNELS.clearBrainKey),
   ask: (task) => ipcRenderer.invoke(IPC_CHANNELS.brainAsk, task),
+  onAutomationEvent: (listener) => subscribe<AutomationEvent>(IPC_CHANNELS.automationEvent, listener),
+  // The page can only answer with an id: main checks it and alone decides to resume (and clear the host's latch).
+  resumeAutomation: (request) => ipcRenderer.invoke(IPC_CHANNELS.automationResume, request),
+  stopAutomation: (request) => ipcRenderer.invoke(IPC_CHANNELS.automationStop, request),
 };
 
 contextBridge.exposeInMainWorld("api", api);

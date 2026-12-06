@@ -1,4 +1,4 @@
-import { type Brain, BrainError, type BrainEvent, type BrainMessage } from "./brain";
+import { type Brain, BrainError, type BrainEvent, type BrainMessage, type ToolSpec } from "./brain";
 
 export type FallbackEntry = {
   brain: Brain;
@@ -19,7 +19,7 @@ const DEFAULT_COOLDOWN_MS = 60_000;
 export function createFallbackBrain(entries: FallbackEntry[], now: () => number = Date.now): Brain {
   const coolUntil = new Map<FallbackEntry, number>();
   return {
-    async *stream(system: string, history: BrainMessage[], signal: AbortSignal): AsyncIterable<BrainEvent> {
+    async *stream(system: string, history: BrainMessage[], signal: AbortSignal, tools?: ToolSpec[]): AsyncIterable<BrainEvent> {
       const ready = entries.filter((e) => e.available());
       if (!ready.length) throw new BrainError("no-key", "I need an API key to answer.");
       const warm = ready.filter((e) => (coolUntil.get(e) ?? 0) <= now());
@@ -28,7 +28,7 @@ export function createFallbackBrain(entries: FallbackEntry[], now: () => number 
       for (const entry of order) {
         let started = false;
         try {
-          for await (const event of entry.brain.stream(system, history, signal)) {
+          for await (const event of entry.brain.stream(system, history, signal, tools)) {
             started = true;
             yield event;
           }

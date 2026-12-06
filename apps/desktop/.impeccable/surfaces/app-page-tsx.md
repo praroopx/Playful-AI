@@ -27,3 +27,7 @@ FORM: pinned by the user, seed: none (pinned). "make the eyes just left side of 
 Signature interaction: the launch emergence (clip-path from notch width to full width, expo-out, 560ms) followed by the eyes and the dot's single ring; idle blink every 4-7s, glance every 8-14s, all off under reduced motion.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+## P4 addition (2026-12-06): paused-task card
+
+The open panel has a second state, the paused-task card (340 by 196), and the right ear a still pause mark; both are specified in DESIGN.md (Pause Mark, Paused Card). Recorded decisions: the card never opens by itself, no pause sound, answers "Yes, skip it" / "No, do it again", voice resume deferred to R4/R5, Escape does nothing while paused (Stop ends the task, the close control hides the card). Reached only through the test-only fake task until R4/R5 connect real runs.

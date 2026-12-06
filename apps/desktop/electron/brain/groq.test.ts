@@ -150,4 +150,41 @@ describe("Groq brain", () => {
     const f = fakeFetch(sse(delta({ tool_calls: [{ function: { name: "request_desktop_action", arguments: '{"intent":"open app","sensitive":false}' } }] })));
     expect(await run(f)).toEqual([{ type: "action", request: { intent: "open app", sensitive: false } }]);
   });
+
+  test("with tools given, those replace the action tool and every call comes back with its id and parsed arguments (Task 10)", async () => {
+    const tools = [{ name: "open_app", description: "Open an app.", parameters: { type: "object", properties: { app: { type: "string" } } } }];
+    const f = fakeFetch(
+      sse(
+        delta({ tool_calls: [{ index: 0, id: "call_1", function: { name: "open_app", arguments: '{"app":' } }] }),
+        delta({ tool_calls: [{ index: 0, function: { arguments: '"Spotify"}' } }] }),
+        delta({ tool_calls: [{ index: 1, id: "call_2", function: { name: "open_app", arguments: "{broken" } }] }),
+      ),
+    );
+    const brain = createGroqBrain({ key: () => KEY, fetch: f.fetch, timeoutMs: 1000 });
+    const history = [
+      { role: "user" as const, content: "open spotify" },
+      { role: "assistant" as const, content: "", toolCalls: [{ id: "c0", name: "read_app", args: { app: "X" } }] },
+      { role: "tool" as const, toolCallId: "c0", content: "done: ok" },
+    ];
+    expect(await collect(brain.stream("system", history, new AbortController().signal, tools))).toEqual([
+      { type: "tool", call: { id: "call_1", name: "open_app", args: { app: "Spotify" } } }, // the malformed second call is dropped
+    ]);
+    const sent = JSON.parse(String(f.calls[0]!.init.body));
+    expect(sent.tools).toEqual([{ type: "function", function: tools[0] }]);
+    expect(sent.messages.slice(1)).toEqual([
+      { role: "user", content: "open spotify" },
+      { role: "assistant", content: "", tool_calls: [{ id: "c0", type: "function", function: { name: "read_app", arguments: '{"app":"X"}' } }] },
+      { role: "tool", tool_call_id: "c0", content: "done: ok" },
+    ]);
+  });
+
+  test("token usage from the stream's last chunk is reported as a usage event (Groq x_groq.usage or plain usage)", async () => {
+    const f = fakeFetch(sse(delta({ content: "Hi" }), { choices: [], x_groq: { usage: { prompt_tokens: 1200, completion_tokens: 30 } } }));
+    expect(await run(f)).toEqual([
+      { type: "text", delta: "Hi" },
+      { type: "usage", promptTokens: 1200, completionTokens: 30 },
+    ]);
+    const g = fakeFetch(sse(delta({ content: "Yo" }), { choices: [], usage: { prompt_tokens: 9, completion_tokens: 2 } }));
+    expect((await run(g)).at(-1)).toEqual({ type: "usage", promptTokens: 9, completionTokens: 2 });
+  });
 });

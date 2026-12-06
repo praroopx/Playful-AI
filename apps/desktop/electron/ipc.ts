@@ -17,6 +17,7 @@ import {
   type VoiceStatus,
 } from "@desktop-agent/shared";
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { type AutomationControl, automationIpc } from "./automation/automation-ipc";
 import { isAllowedOrigin } from "./security";
 
 type Handlers = {
@@ -38,6 +39,8 @@ type Handlers = {
   clearBrainKey(): BrainStatus;
   /** A typed task; the answer text, not spoken. */
   ask(task: string): Promise<AskResult>;
+  /** Cooperative Control: Continue / Stop for a paused task (main decides; see automation-ipc.ts). */
+  automation: AutomationControl;
 };
 
 /**
@@ -114,4 +117,8 @@ export function registerIpcHandlers(appOrigin: string, handlers: Handlers): void
     assertTrusted(event);
     return handlers.ask(parseInput(TaskTextSchema, task));
   });
+
+  const automation = automationIpc(trusted, handlers.automation);
+  ipcMain.handle(IPC_CHANNELS.automationResume, (event, value: unknown) => automation.resume(event, value));
+  ipcMain.handle(IPC_CHANNELS.automationStop, (event, value: unknown) => automation.stop(event, value));
 }

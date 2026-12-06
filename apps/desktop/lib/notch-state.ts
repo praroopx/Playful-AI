@@ -12,7 +12,10 @@ export type NotchEvent =
   | { type: "openRequested" } // the Dock
   | { type: "inputFocused" }
   | { type: "inputBlurred" }
-  | { type: "escape" };
+  /** Escape in the page. While a task is paused it does nothing (P2/P3 rule: no stop, no resume, the panel stays). */
+  | { type: "escape"; taskPaused: boolean }
+  /** The paused card's close control: only hides the panel; the task stays paused. */
+  | { type: "closeRequested" };
 
 export const CLOSED: NotchState = { open: false, pinned: false, hoverBlocked: false };
 
@@ -29,6 +32,8 @@ export function notchReducer(state: NotchState, event: NotchEvent): NotchState {
     case "inputBlurred":
       return { ...state, pinned: false };
     case "escape":
+      return event.taskPaused ? state : { open: false, pinned: false, hoverBlocked: true };
+    case "closeRequested":
       return { open: false, pinned: false, hoverBlocked: true };
   }
 }

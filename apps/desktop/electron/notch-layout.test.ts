@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CAPTION_SIZE, OPEN_SIZE, PILL_WIDTH, hasNotch, notchBounds, type DisplayInfo } from "./notch-layout";
+import { CAPTION_SIZE, OPEN_SIZE, PAUSED_SIZE, PILL_WIDTH, grantedMode, hasNotch, notchBounds, type DisplayInfo } from "./notch-layout";
 
 // Measured on the user's MacBook Air (Mac14,2): 1470x956 points, a 33pt menu bar.
 const notchedMac: DisplayInfo = {
@@ -81,5 +81,24 @@ describe("notchBounds when open", () => {
   test("the open window is compact: a small task box and its one line (the user asked for smaller, 2026-12-05)", () => {
     expect(OPEN_SIZE).toEqual({ width: 340, height: 106 });
     expect(CAPTION_SIZE).toEqual({ width: 340, height: 84 }); // the bare box is drawn at the caption's height
+  });
+});
+
+describe("the paused card's window (P4)", () => {
+  test("same width and centre, taller than the panel", () => {
+    const closed = notchBounds(notchedMac, "darwin");
+    const paused = notchBounds(notchedMac, "darwin", "paused");
+    expect(paused).toEqual({ x: Math.round((1470 - PAUSED_SIZE.width) / 2), y: 0, ...PAUSED_SIZE });
+    expect(paused.x + paused.width / 2).toBe(closed.x + closed.width / 2);
+    expect(PAUSED_SIZE.height).toBeGreaterThan(OPEN_SIZE.height);
+  });
+
+  test("main grants the paused size only while a task is paused; any other request passes unchanged", () => {
+    expect(grantedMode("paused", true)).toBe("paused");
+    expect(grantedMode("paused", false)).toBe("open");
+    for (const mode of ["closed", "caption", "open"] as const) {
+      expect(grantedMode(mode, false)).toBe(mode);
+      expect(grantedMode(mode, true)).toBe(mode);
+    }
   });
 });

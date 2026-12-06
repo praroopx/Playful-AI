@@ -70,6 +70,14 @@ describe("panelLine", () => {
   };
   const line = (over: Partial<PanelLineInput>) => panelLine({ ...base, ...over });
 
+  test("a paused task's line (P4): a resumed run going, or main's last words; voice and the key field still come first", () => {
+    const task = { text: "Carrying on. Esc stops.", strong: false };
+    expect(line({ task })).toEqual({ text: "Carrying on. Esc stops.", strong: false, action: null });
+    expect(line({ task, reply: { ok: true, text: "An answer." } })).toMatchObject({ text: "Carrying on. Esc stops." });
+    expect(line({ task, keyEntry: "editing" })).not.toMatchObject({ text: "Carrying on. Esc stops." });
+    expect(line({ task, voice: { phase: "heard", heard: "hello" } })).toMatchObject({ text: "“hello”" });
+  });
+
   test("with nothing to report there is no line: how to talk is the keycap in the box", () => {
     expect(line({})).toBeNull();
     expect(line({ status: null, label: null })).toBeNull();

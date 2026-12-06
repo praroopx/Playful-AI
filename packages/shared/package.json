@@ -4,7 +4,8 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./channels": "./src/channels.ts"
+    "./channels": "./src/channels.ts",
+    "./zod": "./src/zod.ts"
   },
   "scripts": {
     "typecheck": "bun check"
