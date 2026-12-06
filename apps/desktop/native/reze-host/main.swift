@@ -66,6 +66,11 @@ var METHODS: [String: Method] = [
   "ax.press": Method(queue: axQueue, params: ["element"], ownGraceMs: 50) { p, job in try AX.press(p, job: job) },
   "ax.setValue": Method(queue: axQueue, params: ["element", "value"], ownGraceMs: 50) { p, job in try AX.setValue(p, job: job) },
   "ax.raise": Method(queue: axQueue, params: ["element"], ownGraceMs: 50) { p, job in try AX.raise(p, job: job) },
+  // Typing takes as long as the text; Reze's own field changes (value, focus, bringing the app forward) are its own.
+  "ax.type": Method(queue: axQueue, params: ["element", "text", "submit", "replace"], ownGraceMs: 200) { p, job in try AX.type(p, job: job) },
+  // A drawing through the clipboard (Excalidraw): the keys and clipboard changes are Reze's own; the clipboard is restored.
+  "drawing.paste": Method(queue: axQueue, params: ["app", "scene", "replace"], ownGraceMs: 300) { p, job in try Drawing.paste(p, job: job) },
+  "drawing.copy": Method(queue: axQueue, params: ["app"], ownGraceMs: 300) { p, job in try Drawing.copy(p, job: job) },
   "monitor.watch": Method(queue: appsQueue, params: ["app", "clear"]) { p, _ in try monitorWatch(p) },
   "monitor.stop": Method(queue: appsQueue, params: []) { _, _ in Monitor.shared.stop(); return ["armed": false] },
 ]

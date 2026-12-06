@@ -33,6 +33,8 @@ export type ActionSpec<Args = unknown> = {
   targeted?: boolean;
   /** Creates something: it must not run twice with the same arguments in one task (re-plans included). */
   once?: boolean;
+  /** For an "auto" action: true when THESE args need the user's OK anyway (a link that carries data, R5 review). */
+  confirmIf?(args: Args): boolean;
   /** Where an executor exists for it ("darwin", "win32"); absent means every platform. */
   platforms?: readonly string[];
   /** Plain words for the confirmation and the log, imperative: "Click “Send” in Mail". `target` is the real element. */

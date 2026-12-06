@@ -18,20 +18,24 @@ const SIZE_RANK: Record<NotchMode, number> = { closed: 0, caption: 1, open: 2, p
 /**
  * Owns the panel's open state and keeps the Electron window in step: the panel wins, then the voice
  * caption, then the closed pill. Grow = resize the window first, then animate; shrink = animate first,
- * then resize the window. While a task is paused the open panel is the taller paused card (P4).
+ * then resize the window. While a task is paused the open panel is the taller paused card (P4); a confirmation
+ * (R5) opens the panel, holds it open at the open size and wins over the paused card.
  */
-export function useNotch(caption = false, taskPaused = false) {
+export function useNotch(caption = false, taskPaused = false, confirming = false) {
   const [state, dispatch] = useReducer(notchReducer, CLOSED);
   const [windowMode, setWindowMode] = useState<NotchMode>("closed");
   const [focusRequests, setFocusRequests] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const target: NotchMode = state.open ? (taskPaused ? "paused" : "open") : caption ? "caption" : "closed";
+  const target: NotchMode = state.open ? (taskPaused && !confirming ? "paused" : "open") : caption ? "caption" : "closed";
   // Read by the Escape listener, which is set up once.
   const paused = useRef(taskPaused);
   useEffect(() => {
     paused.current = taskPaused;
   }, [taskPaused]);
   const current = useRef<NotchMode>("closed");
+
+  // R5: the panel opens and stays pinned while a confirmation waits; once it is over, leaving closes it as usual.
+  useEffect(() => dispatch({ type: confirming ? "confirmOpened" : "confirmClosed" }), [confirming]);
 
   useEffect(() => {
     const api = getDesktopApi();

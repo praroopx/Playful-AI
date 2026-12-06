@@ -1,9 +1,9 @@
 import { z } from "@desktop-agent/shared/zod";
 import type { ActionSpec } from "./catalog";
 import { type TaskResult, declinedSay } from "./loop";
-import { onNeverRead } from "./policy";
-import { SKILLBOOK, type Skill, expandSkill } from "./skills";
-import { type Observation, type StepContext, lowerFirst, runStep } from "./step";
+import { appKey, onNeverRead } from "./policy";
+import { SKILLBOOK, type Skill, expandSkill, skillKey } from "./skills";
+import { type Observation, type StepContext, lowerFirst, runStep, sorry } from "./step";
 
 /** The most steps one plan may have. */
 export const MAX_PLAN_STEPS = 8;
@@ -21,7 +21,11 @@ export const PlanSchema = z.strictObject({
       z.strictObject({
         action: z.string().trim().min(1).max(64),
         args: z.record(z.string(), z.unknown()).default({}),
-        expect: z.strictObject({ frontmostApp: z.string().trim().min(1).max(100) }).optional(),
+        // An empty expectation ({}), as gpt-oss sends it (R3 live), is no expectation.
+        expect: z.preprocess(
+          (v) => (v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0 ? undefined : v),
+          z.strictObject({ frontmostApp: z.string().trim().min(1).max(100) }).optional(),
+        ),
       }),
     )
     .min(1)
@@ -38,9 +42,16 @@ export function validatePlan(raw: unknown, catalog: readonly ActionSpec<any>[], 
   // A skillbook reference ({skill, params}) becomes its recipe's plan first, then is checked like any plan.
   // Models often send null for unused fields: {skill: null, steps} is a plain plan.
   if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
-    const { skill, params, ...rest } = raw as Record<string, unknown>;
-    if (skill !== undefined && skill !== null) {
-      const expanded = expandSkill(raw, skills);
+    const { skill: given, params: sent, ...rest } = raw as Record<string, unknown>;
+    // Empty values for unused fields ("" and {}) are the same as leaving them out (gpt-oss sends them, R3 live).
+    const skill = given === null || (typeof given === "string" && given.trim() === "") ? undefined : given;
+    const params = sent !== null && typeof sent === "object" && !Array.isArray(sent) && Object.keys(sent).length === 0 && skill === undefined ? undefined : sent;
+    // An action name sent as a skill (gpt-oss does this, R3 live) is that one step; it is checked below like any step.
+    const action = typeof skill === "string" && !skills.some((k) => skillKey(k.id) === skillKey(skill)) ? catalog.find((s) => s.name === skill) : undefined;
+    if (action && !("steps" in rest)) {
+      raw = { steps: [{ action: action.name, args: params ?? {} }] };
+    } else if (skill !== undefined && skill !== null) {
+      const expanded = expandSkill({ skill, ...(params === undefined ? {} : { params }), ...rest }, skills);
       if (!expanded.ok) return expanded;
       raw = expanded.plan;
     } else if ("skill" in raw || "params" in raw) {
@@ -57,7 +68,14 @@ export function validatePlan(raw: unknown, catalog: readonly ActionSpec<any>[], 
     const args = spec.args.safeParse(step.args);
     if (!args.success) return { ok: false, problem: `Step ${i + 1} (${step.action}): ${args.error.issues.map((x) => `${x.path.join(".") || "args"}: ${x.message}`).join("; ")}` };
   }
-  return { ok: true, steps: parsed.data.steps };
+  // The same app-level step twice in a row is one step (first real run: the volume was set twice). Targeted steps
+  // (clicks, typing) may repeat on purpose, so they are kept.
+  const steps = parsed.data.steps.filter((step, i, all) => {
+    const prev = all[i - 1];
+    const spec = catalog.find((s) => s.name === step.action)!;
+    return !prev || spec.targeted || prev.action !== step.action || JSON.stringify(spec.args.parse(prev.args)) !== JSON.stringify(spec.args.parse(step.args));
+  });
+  return { ok: true, steps };
 }
 
 /** What a re-plan is told: what already ran, and what went wrong (no screen text beyond control names). */
@@ -82,6 +100,24 @@ export type PlanResult = TaskResult & {
  */
 async function preflight(steps: PlanStep[], options: Omit<RunPlanOptions, "plan">): Promise<{ stopped: "denied" | "failed"; spoken: string } | null> {
   const { catalog, executor, neverRead, signal } = options;
+  // People say "Brave", the app is "Brave Browser" (live, 2026-12-06): use the real name in the steps and their
+  // expectations, BEFORE the Never-read check below, so a nickname can never dodge it.
+  if (executor.appName) {
+    const spoken = [...new Set(steps.map((s) => s.args.app).filter((a): a is string => typeof a === "string"))];
+    // The spoken name is checked too (final review): a listed name must not slip through by mapping elsewhere.
+    for (const name of spoken) {
+      const blocked = onNeverRead(name, neverRead);
+      if (blocked) return { stopped: "denied", spoken: `${blocked} is on the Never read list.` };
+    }
+    for (const name of spoken) {
+      const real = await executor.appName(name, signal).catch(() => null);
+      if (!real || appKey(real) === appKey(name)) continue;
+      for (const s of steps) {
+        if (s.args.app === name) s.args.app = real;
+        if (s.expect?.frontmostApp && appKey(s.expect.frontmostApp) === appKey(name)) s.expect.frontmostApp = real;
+      }
+    }
+  }
   const apps = [...new Set(steps.map((s) => s.args.app).filter((a): a is string => typeof a === "string").map((a) => a.trim()))];
   for (const app of apps) {
     const blocked = onNeverRead(app, neverRead);
@@ -182,11 +218,11 @@ async function drive(options: Omit<RunPlanOptions, "plan">, init: DriveInit): Pr
         );
         if (repeat) {
           failure = `${repeat.action} ${JSON.stringify(repeat.args)} already ran or may have; plan only what is left.`;
-          spoken = "I almost did something twice, so I stopped.";
+          spoken = "I almost did the same thing twice, so I held off.";
         }
         const blocked = failure ? null : await preflight(remaining, options);
         if (signal.aborted) return end("cancelled", "Stopped.");
-        if (blocked) return end(blocked.stopped, `I stopped: ${blocked.spoken}`);
+        if (blocked) return end(blocked.stopped, blocked.stopped === "denied" ? `Sorry, I can’t do that: ${blocked.spoken}` : sorry(blocked.spoken));
         for (let i = startAt; !failure && i < plan.steps.length; i++) {
           if (signal.aborted) return end("cancelled", "Stopped.");
           if (pause?.aborted) return paused({ steps: plan.steps, next: i });
@@ -198,7 +234,7 @@ async function drive(options: Omit<RunPlanOptions, "plan">, init: DriveInit): Pr
             return paused({ steps: plan.steps, next: delivery === "none" ? i : i + 1, ...(delivery === "uncertain" ? { uncertain: i } : {}) });
           }
           done.push(observation);
-          if (kind === "denied") return end("denied", `I stopped: ${observation.detail}`); // never re-planned around
+          if (kind === "denied") return end("denied", `Sorry, I can’t do that: ${observation.detail}`); // never re-planned around
           if (kind === "declined") return end("declined", declinedSay(catalog, observation));
           if (kind !== "done") {
             failure = failureText(observation);
@@ -208,8 +244,8 @@ async function drive(options: Omit<RunPlanOptions, "plan">, init: DriveInit): Pr
           if (step.expect?.frontmostApp) {
             // An expectation that cannot be checked fails closed (test audit, R3).
             const state = executor.observe ? await executor.observe(signal) : {};
-            const wanted = step.expect.frontmostApp.toLowerCase();
-            if (state.frontmostApp?.toLowerCase() !== wanted) {
+            // Compared like the Never-read list: macOS names some apps with invisible marks ("\u200EWhatsApp").
+            if (state.frontmostApp === undefined || appKey(state.frontmostApp) !== appKey(step.expect.frontmostApp)) {
               failure = `Unexpected state after ${step.action}: expected ${step.expect.frontmostApp} in front, but ${state.frontmostApp ?? "nothing"} is.`;
               spoken = `${step.expect.frontmostApp} didn’t come to the front.`;
             }
@@ -222,7 +258,7 @@ async function drive(options: Omit<RunPlanOptions, "plan">, init: DriveInit): Pr
     const pendingHere: Pending = { failure, spoken, ...(previousPlan ? { previousPlan } : {}) };
     const nothingLeft = { steps: previousPlan?.steps ?? [], next: previousPlan?.steps.length ?? 0 };
     if (pause?.aborted) return paused({ ...nothingLeft, pendingFailure: pendingHere });
-    if (!replan || replans >= maxReplans) return end("failed", `I stopped: ${spoken}`);
+    if (!replan || replans >= maxReplans) return end("failed", sorry(spoken));
     replans++;
     raw = await replan({ done: [...done], failure, attempt: replans, ...(previousPlan ? { previousPlan } : {}) }, live);
     if (signal.aborted) return end("cancelled", "Stopped.");
@@ -230,7 +266,7 @@ async function drive(options: Omit<RunPlanOptions, "plan">, init: DriveInit): Pr
       replans--; // the interrupted re-plan is asked again on resume
       return paused({ ...nothingLeft, pendingFailure: pendingHere });
     }
-    if (raw === null) return end("failed", `I stopped: ${spoken}`);
+    if (raw === null) return end("failed", sorry(spoken));
     startAt = 0;
   }
 }
@@ -300,7 +336,7 @@ export async function resumePlan(options: ResumeOptions): Promise<PlanResult> {
     const lastExpect = cp.steps.slice(0, startAt).findLast((s) => s.expect?.frontmostApp)?.expect?.frontmostApp;
     if (!pending && lastExpect) {
       const state = executor.observe ? await executor.observe(live) : {};
-      if (state.frontmostApp?.toLowerCase() !== lastExpect.toLowerCase()) {
+      if (state.frontmostApp === undefined || appKey(state.frontmostApp) !== appKey(lastExpect)) {
         pending = {
           failure: `After the pause, ${lastExpect} is no longer in front (${state.frontmostApp ?? "nothing"} is).`,
           spoken: `${lastExpect} isn’t in front any more.`,

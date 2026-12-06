@@ -37,6 +37,8 @@ export type Executor = {
   platform?: string;
   /** Whether a prerequisite holds (an app is installed), without launching or changing anything. */
   check?(requirement: { app: string }, signal: AbortSignal): Promise<{ ok: true } | ExecFailure>;
+  /** The real name of the app a person means ("Brave" → "Brave Browser"), or null when unsure. Nothing is launched. */
+  appName?(spoken: string, signal: AbortSignal): Promise<string | null>;
 };
 
 export type StepContext = {
@@ -143,4 +145,9 @@ export async function runStep(ctx: StepContext, action: string, rawArgs: unknown
   return out("done", { action, args, outcome: "done", detail: result.detail, ...extra });
 }
 
+/**
+ * A failure said like a person, not a log line ("Sorry, WhatsApp didn’t come to the front.", instead of "I stopped: …";
+ * the user asked for it to be more conversational, 2026-12-06). A leading "The/This/It…" is lowered, names are kept.
+ */
+export const sorry = (text: string) => `Sorry, ${/^(The|This|That|It|There|A|An|Nothing|No|Your|Something|Some)\b/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text}`;
 export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);

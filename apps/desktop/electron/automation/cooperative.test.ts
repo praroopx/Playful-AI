@@ -62,6 +62,44 @@ function setup(options: { now?: () => number } = {}) {
   return { ...h, ...t, events, control, run };
 }
 
+describe("exploration under Cooperative Control (review finding 6)", () => {
+  test("a person taking over stops an exploration (no checkpoint), the monitor was armed, and the control is free again", async () => {
+    const s = setup();
+    let asked = 0;
+    const planner = { next: async () => (++asked <= 3 ? { type: "act" as const, action: "click", args: { app: "Mail", target: { name: "Inbox" } } } : { type: "finish" as const, say: "done" }) };
+    const { ex, log } = executor((_n, n) => (n === 1 ? (s.emitActivity("key"), undefined) : undefined));
+    const r = await s.control.explore({ catalog: CATALOG, executor: ex, planner, confirm: async () => true, neverRead: [], signal: new AbortController().signal });
+    expect(r.stopped).toBe("interrupted");
+    expect(log).toHaveLength(1);
+    expect(s.requests.some((q) => q.startsWith("monitor.watch"))).toBe(true);
+    expect(s.control.pausedId).toBeNull();
+    expect((await s.run(executor().ex, steps(1))).stopped).toBe("finished");
+  });
+
+  test("an exploration cannot start while a plan runs", async () => {
+    const s = setup();
+    let release!: () => void;
+    const { ex } = executor(() => new Promise((r) => (release = () => r(undefined))));
+    const running = s.run(ex, steps(1));
+    await Bun.sleep(5);
+    await expect(s.control.explore({ catalog: CATALOG, executor: ex, planner: { next: async () => ({ type: "finish", say: "x" }) }, confirm: async () => true, neverRead: [], signal: new AbortController().signal })).rejects.toThrow("already running");
+    release();
+    await running;
+  });
+});
+
+describe("a run that throws (review finding 2)", () => {
+  test("a brain error during a re-plan frees the control: the monitor is disarmed and the next task can run", async () => {
+    const s = setup();
+    const { ex } = executor((_n, n) => (n === 1 ? { ok: false, code: "FAILED", message: "no", retry: "unsafe" } : undefined));
+    const failing = s.control.run({ catalog: CATALOG, executor: ex, confirm: async () => true, neverRead: [], signal: new AbortController().signal, plan: steps(1), replan: async () => Promise.reject(new Error("Groq’s limit is reached.")) });
+    await expect(failing).rejects.toThrow("limit");
+    expect(s.requests.at(-1)).toBe("monitor.stop");
+    const { ex: fine } = executor();
+    expect((await s.run(fine, steps(2))).stopped).toBe("finished");
+  });
+});
+
 describe("the pause path: host activity → main → agent-core", () => {
   test("activity from the host during a run pauses it: one checkpoint, a validated 'paused' event, nothing more runs", async () => {
     const s = setup();
@@ -108,7 +146,7 @@ describe("the pause path: host activity → main → agent-core", () => {
     const answer = await s.control.resume({ id: s.control.pausedId! });
     expect(answer.accepted).toBe(true);
     expect(log).toEqual(['set_volume {"level":5}']);
-    expect(s.events.at(-1)).toMatchObject({ type: "ended", say: "I stopped: Mail isn’t open." });
+    expect(s.events.at(-1)).toMatchObject({ type: "ended", say: "Sorry, Mail isn’t open." });
   });
 });
 

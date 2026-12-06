@@ -69,6 +69,24 @@ describe("policy", () => {
 });
 
 describe("runTask", () => {
+  // First real run (2026-12-06): the same step done twice. Asked again for the step it just did, Reze finishes.
+  test("the same app-level step asked for again right after it was done is not done twice", async () => {
+    const exec = executor({ open_app: { ok: true, detail: "Spotify is open." } });
+    const result = await runTask({ ...base, planner: scripted([act("open_app", { app: "Spotify" }), act("open_app", { app: "Spotify" })]), executor: exec, confirm: never });
+    expect(exec.calls).toHaveLength(1);
+    expect(result).toMatchObject({ stopped: "finished", say: "Spotify is open." });
+  });
+
+  test("exploring, a spoken app name becomes the real one before the policy check (a nickname can't dodge Never-read)", async () => {
+    const exec = { ...executor(), appName: async (n: string) => (n === "pw" ? "1Password" : n === "Brave" ? "Brave Browser" : null) };
+    const denied = await runTask({ ...base, planner: scripted([act("open_app", { app: "pw" })]), executor: exec, confirm: never });
+    expect(denied.stopped).toBe("denied");
+    expect(exec.calls).toEqual([]);
+    const ok = await runTask({ ...base, planner: scripted([act("open_app", { app: "Brave" })]), executor: exec, confirm: never });
+    expect(exec.calls).toEqual([{ name: "open_app", args: { app: "Brave Browser" } }]);
+    expect(ok.stopped).toBe("finished");
+  });
+
   test("a safe action runs at once and its result goes back to the planner", async () => {
     const planner = scripted([act("open_app", { app: "Spotify" }), { type: "finish", say: "Spotify is open." }]);
     const exec = executor();
@@ -105,7 +123,7 @@ describe("runTask", () => {
     const result = await runTask({ ...base, planner, executor: exec, confirm: never });
     expect(exec.calls).toEqual([]);
     expect(planner.seen).toHaveLength(1);
-    expect(result).toMatchObject({ stopped: "denied", say: "I stopped: 1Password is on the Never read list." });
+    expect(result).toMatchObject({ stopped: "denied", say: "Sorry, I can’t do that: 1Password is on the Never read list." });
   });
 
   test("unknown actions and bad arguments never reach the executor and count as failures: two in a row stop it", async () => {
@@ -114,7 +132,7 @@ describe("runTask", () => {
     const result = await runTask({ ...base, planner, executor: exec, confirm: never });
     expect(exec.calls).toEqual([]);
     expect(planner.seen[1]![0]).toMatchObject({ action: "run_shell", outcome: "invalid", detail: "There is no action called run_shell." });
-    expect(result.stopped).toBe("failures");
+    expect(result).toMatchObject({ stopped: "failures", say: "Sorry, I couldn’t work out how to do that." }); // no internals read aloud
   });
 
   test("two failures in a row stop the task and it says what happened", async () => {
@@ -122,7 +140,7 @@ describe("runTask", () => {
     const exec = executor({ open_app: [fail, fail] });
     const result = await runTask({ ...base, planner: scripted([act("open_app", { app: "Spotify" }), act("open_app", { app: "Spotify" })]), executor: exec, confirm: never });
     expect(result.stopped).toBe("failures");
-    expect(result.say).toBe("I stopped: Spotify isn’t installed.");
+    expect(result.say).toBe("Sorry, Spotify isn’t installed.");
   });
 
   test("a failure then a success keeps going (only failures in a row count)", async () => {
@@ -140,11 +158,12 @@ describe("runTask", () => {
   });
 
   test("the step limit stops a planner that never finishes", async () => {
-    const planner: Planner = { next: async () => act("open_app", { app: "A" }) };
+    let n = 0;
+    const planner: Planner = { next: async () => act("open_app", { app: `App ${++n}` }) }; // a new step each time
     const exec = executor();
     const result = await runTask({ ...base, planner, executor: exec, confirm: never, maxSteps: 3 });
     expect(exec.calls).toHaveLength(3);
-    expect(result).toMatchObject({ stopped: "limit", say: "I stopped after 3 steps without finishing." });
+    expect(result).toMatchObject({ stopped: "limit", say: "That was taking more than 3 steps, so I left it there." });
   });
 
   test("Escape (abort) stops before the next step and while confirming; nothing more runs", async () => {

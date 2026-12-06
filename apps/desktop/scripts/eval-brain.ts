@@ -5,13 +5,13 @@
  * memory, honesty (never "done"), no stray disclaimers, and no leaks. Needs GROQ_API_KEY in the root
  * .env.local; skips without it. `--runs <n>` repeats the whole conversation (default 1).
  */
-import { BrainKeySchema, keyProvider, type ActionRequest } from "@desktop-agent/shared";
+import { BrainKeySchema, type ActionRequest } from "@desktop-agent/shared";
 import { SYSTEM_PROMPT, Conversation } from "../electron/brain/conversation";
 import { createGroqBrain } from "../electron/brain/groq";
 import { createResponder } from "../electron/brain/responder";
 
 const key = BrainKeySchema.safeParse(process.env.GROQ_API_KEY ?? "");
-if (!key.success || keyProvider(key.data) !== "groq") {
+if (!key.success) {
   console.log("- skipped: no GROQ_API_KEY");
   process.exit(0);
 }

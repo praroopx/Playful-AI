@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useBrainStatus } from "@/hooks/use-brain-status";
 import { getDesktopApi } from "@/lib/desktop-api";
-import { brainPrivacy, panelLine, type PanelAction, type PanelLineInput, keyErrorLine, voiceHint } from "@/lib/voice-copy";
+import { BRAIN_PRIVACY, panelLine, type PanelAction, type PanelLineInput, keyErrorLine, voiceHint } from "@/lib/voice-copy";
 import styles from "./notch.module.css";
 
 type TaskPanelProps = {
@@ -37,7 +37,7 @@ function EnterIcon() {
 }
 
 /**
- * The open panel: one task box (or the key field, Groq or GLM, in its place) with the voice shortcut as a keycap at its
+ * The open panel: one task box (or the Groq key field in its place) with the voice shortcut as a keycap at its
  * end, and one line under it (with at most one text button) only when there is something to say.
  */
 export function TaskPanel({ open, shortcutLabel, line, focusRequests, onAsk, onFocus, onBlur }: TaskPanelProps) {
@@ -110,14 +110,13 @@ export function TaskPanel({ open, shortcutLabel, line, focusRequests, onAsk, onF
 
   const act = (request: PanelAction) => {
     const api = getDesktopApi();
-    if (request === "add-key") return setKeyEntry("editing");
     if (request === "remove-key") return void api?.clearBrainKey().then(setBrain, () => {});
     void api?.requestVoiceAccess(request).catch(() => {});
   };
 
   const said = panelLine({ ...line, reply, brain, keyEntry, keyError });
   // What is sent to Groq: no longer a line of its own, but the box's tooltip (and accessible description).
-  const privacy = brain?.configured || editing ? brainPrivacy(brain) : undefined;
+  const privacy = brain?.configured || editing ? BRAIN_PRIVACY : undefined;
   const action = said?.action;
   const ready = task.trim() !== "";
 
@@ -132,7 +131,7 @@ export function TaskPanel({ open, shortcutLabel, line, focusRequests, onAsk, onF
             onKeyDown={cancelKey}
             onFocus={onFocus}
             onBlur={onBlur}
-            placeholder="gsk_… or GLM key"
+            placeholder="gsk_…"
             title={privacy}
             aria-label="API key"
             aria-invalid={keyEntry === "invalid"}

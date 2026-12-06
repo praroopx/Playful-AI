@@ -36,7 +36,7 @@ export type GroqBrainOptions = {
   timeoutMs?: number;
 };
 
-/** Any OpenAI-compatible streaming chat API: Groq and Zhipu differ only in these. */
+/** Any OpenAI-compatible streaming chat API (Groq is the one in use). */
 export type ChatBrainOptions = GroqBrainOptions & {
   /** Shown in messages: "Groq’s limit is reached…". */
   name: string;
@@ -127,7 +127,13 @@ export function createChatBrain({ key, fetch = globalThis.fetch, model, url, nam
             const payload = JSON.parse(data) as { choices?: { delta?: StreamDelta }[]; error?: unknown; usage?: Usage; x_groq?: { usage?: Usage } };
             const counted = payload.x_groq?.usage ?? payload.usage;
             if (counted && typeof counted.prompt_tokens === "number") usage = { prompt: counted.prompt_tokens, completion: counted.completion_tokens ?? 0 };
-            if (payload.error) throw new BrainError("server", `${name} had a problem answering. Try again.`);
+            if (payload.error) {
+              const recovered = tools ? recoverToolCall(payload.error, tools) : null;
+              if (!recovered) throw new BrainError("server", `${name} had a problem answering. Try again.`);
+              calls.length = 0;
+              calls.push(recovered);
+              break;
+            }
             const delta = payload.choices?.[0]?.delta ?? {};
             if (delta.content) yield { type: "text", delta: delta.content }; // delta.reasoning is ignored on purpose
             for (const call of delta.tool_calls ?? []) {
@@ -167,6 +173,31 @@ export function createChatBrain({ key, fetch = globalThis.fetch, model, url, nam
       if (usage) yield { type: "usage", promptTokens: usage.prompt, completionTokens: usage.completion };
     },
   };
+}
+
+/**
+ * Groq refuses a tool call whose name or arguments miss the offered schema (`tool_use_failed`) and sends back what the
+ * model wrote. gpt-oss sometimes garbles the name ("type_submit_plan", R3 live). A call is recovered only when its name
+ * is an offered tool's, or ends with exactly one offered tool's name, and its arguments are an object; agent-core then
+ * validates it like any call. Anything else stays an error.
+ */
+function recoverToolCall(error: unknown, tools: readonly { name: string }[]): { id: string; name: string; args: string } | null {
+  const e = error as { code?: unknown; failed_generation?: unknown };
+  if (e?.code !== "tool_use_failed" || typeof e.failed_generation !== "string") return null;
+  let call: { name?: unknown; arguments?: unknown };
+  try {
+    call = JSON.parse(e.failed_generation);
+  } catch {
+    return null;
+  }
+  if (typeof call?.name !== "string" || !call.arguments || typeof call.arguments !== "object" || Array.isArray(call.arguments)) return null;
+  const written = call.name;
+  const exact = tools.find((t) => t.name === written);
+  // Only the garbles seen from gpt-oss: a channel word glued to the name ("type_submit_plan"), never any prefix
+  // ("dont_open_app" must not become open_app).
+  const garbled = /^(?:type|functions?|tool|assistant)[_.]+(.+)$/.exec(written)?.[1];
+  const tool = exact ?? tools.find((t) => t.name === garbled);
+  return tool ? { id: "call_recovered", name: tool.name, args: JSON.stringify(call.arguments) } : null;
 }
 
 type Usage = { prompt_tokens?: number; completion_tokens?: number };

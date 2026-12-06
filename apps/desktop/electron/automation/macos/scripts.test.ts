@@ -50,6 +50,17 @@ describe("AppleScript actions", () => {
     expect(await createScriptActions(behind.run).open_app!({ app: "Spotify" }, signal)).toMatchObject({ ok: false, code: "NOT_VERIFIED" });
   });
 
+  test("wait waits, and Escape ends it at once", async () => {
+    const fake = fakeRun(() => ({ ok: true, stdout: "" }));
+    expect(await createScriptActions(fake.run).wait!({ seconds: 0.02 }, signal)).toEqual({ ok: true, detail: "Waited." });
+    const stop = new AbortController();
+    const started = performance.now();
+    const waiting = createScriptActions(fake.run).wait!({ seconds: 5 }, stop.signal);
+    stop.abort();
+    expect(await waiting).toMatchObject({ ok: false, code: "CANCELLED" });
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   test("set_volume sets the level and reads it back to verify", async () => {
     const fake = fakeRun(() => ({ ok: true, stdout: "40" }));
     expect(await createScriptActions(fake.run).set_volume!({ level: 40 }, signal)).toEqual({ ok: true, detail: "The volume is 40%." });
@@ -61,6 +72,12 @@ describe("AppleScript actions", () => {
     const fake = fakeRun(() => ({ ok: true, stdout: "playing" }));
     await createScriptActions(fake.run).play_pause!({ app: "Spotify" }, signal);
     expect(fake.calls[0]!.args.join(" ")).toContain('tell application "Spotify"');
+  });
+
+  test("open_url in a named browser opens it there", async () => {
+    const fake = fakeRun();
+    await createScriptActions(fake.run).open_url!({ url: "https://teams.microsoft.com", app: "Brave Browser" }, signal);
+    expect(fake.calls.at(-1)).toMatchObject({ file: "open", args: ["-a", "Brave Browser", "https://teams.microsoft.com"] });
   });
 
   test("open_url hands a checked web link to the system's open command", async () => {

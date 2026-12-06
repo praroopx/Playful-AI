@@ -4,6 +4,16 @@ import type { ReplyPart } from "../brain/responder";
 
 /** Less than a quarter second of audio holds no words; skip the model. */
 export const MIN_SPEECH_SAMPLES = VOICE_SAMPLE_RATE / 4;
+/**
+ * After a spoken question (user, 2026-12-06: "if he asked me a question he should automatically activate the voice"),
+ * the microphone opens again on its own. It waits this long for the user to start talking, then closes quietly.
+ */
+export const FOLLOW_UP_WAIT_MS = 6_000;
+/** ...and ends the turn once the user has talked and then been quiet this long (0.8 s). */
+export const FOLLOW_UP_SILENCE_SAMPLES = Math.round(VOICE_SAMPLE_RATE * 0.8);
+/** Loudness (RMS) that counts as talking, and below which it counts as quiet (gap between them: no flicker). */
+const TALKING_RMS = 0.02;
+const QUIET_RMS = 0.01;
 
 export type VoiceSessionDeps = {
   send(event: VoiceEvent): void;
@@ -41,10 +51,15 @@ export class VoiceSession {
   private replying: AbortController | null = null;
   private isBusy = false;
   private cancelIdle: (() => void) | null = null;
+  /** The follow-up turn listening without a held key (0 when none), and what it has heard so far. */
+  private followUpTurn = 0;
+  private talked = false;
+  private quietSamples = 0;
 
   constructor(private readonly deps: VoiceSessionDeps) {}
 
-  async start(): Promise<void> {
+  /** followUp: opened by the app after a spoken question, not by the key; it ends on silence. */
+  async start(followUp = false): Promise<void> {
     const turn = ++this.turn;
     this.reset();
     if (!this.deps.modelsReady()) return this.endByApp({ type: "unavailable", reason: "models-missing" });
@@ -59,6 +74,12 @@ export class VoiceSession {
     this.phase = "listening";
     this.setBusy(true);
     this.deps.send({ type: "listening", turn });
+    if (!followUp) return;
+    this.followUpTurn = turn;
+    // Nothing said: close the microphone without a word (the earcon and the notch show it closed).
+    this.deps.later(() => {
+      if (this.turn === turn && this.phase === "listening" && !this.talked) this.cancel();
+    }, FOLLOW_UP_WAIT_MS);
   }
 
   stop(): void {
@@ -105,6 +126,14 @@ export class VoiceSession {
     const kept = chunk.length > room ? chunk.subarray(0, room) : chunk;
     this.chunks.push(kept);
     this.total += kept.length;
+    if (turn === this.followUpTurn && this.phase === "listening") {
+      const level = rms(kept);
+      if (level >= TALKING_RMS) {
+        this.talked = true;
+        this.quietSamples = 0;
+      } else if (level < QUIET_RMS) this.quietSamples += kept.length;
+      if (this.talked && this.quietSamples >= FOLLOW_UP_SILENCE_SAMPLES) return this.stop();
+    }
     if (this.total >= MAX_UTTERANCE_SAMPLES && this.phase === "listening") {
       this.stop();
       this.deps.endedByApp(); // the 30 s cap, not the keys, ended it
@@ -128,9 +157,13 @@ export class VoiceSession {
       this.replying = controller;
       // When the renderer will finish playing: sentences play back to back, or as soon as each arrives late.
       let playedBy = 0;
+      let lastAnswer = "";
       for await (const part of this.deps.respond(text, controller.signal)) {
         if (turn !== this.turn) return;
-        if ("answer" in part) this.deps.send({ type: "answer", text: part.answer });
+        if ("answer" in part) {
+          lastAnswer = part.answer;
+          this.deps.send({ type: "answer", text: part.answer });
+        }
         else {
           playedBy = Math.max(playedBy, this.deps.now()) + (part.audio.samples.length / part.audio.sampleRate) * 1000;
           this.deps.send({ type: "speaking", ...part.audio, last: false });
@@ -139,8 +172,14 @@ export class VoiceSession {
       if (turn !== this.turn) return;
       // An empty last chunk ends the reply (even one with no audio), so the caption times out as usual.
       this.deps.send({ type: "speaking", sampleRate: 24_000, samples: new Float32Array(0), last: true });
-      // Playback runs in the renderer; stay busy (Escape claimed) until it should have finished.
-      this.cancelIdle = this.deps.later(() => this.setBusy(false), Math.max(0, playedBy - this.deps.now()) + 300);
+      // Playback runs in the renderer; stay busy (Escape claimed) until it should have finished. A question then
+      // listens for the answer, without the key (still busy, so Escape can close it).
+      const asked = /\?["”’)]*$/.test(lastAnswer.trim());
+      this.cancelIdle = this.deps.later(() => {
+        if (turn !== this.turn) return; // Escape, a new hold or a cancel came first
+        if (asked) void this.start(true);
+        else this.setBusy(false);
+      }, Math.max(0, playedBy - this.deps.now()) + 300);
     } catch (error) {
       if (turn !== this.turn) return;
       this.finishTurn(
@@ -180,7 +219,16 @@ export class VoiceSession {
     this.phase = "idle";
     this.chunks = [];
     this.total = 0;
+    this.followUpTurn = 0;
+    this.talked = false;
+    this.quietSamples = 0;
   }
+}
+
+function rms(samples: Float32Array): number {
+  let sum = 0;
+  for (const s of samples) sum += s * s;
+  return samples.length ? Math.sqrt(sum / samples.length) : 0;
 }
 
 function concat(chunks: Float32Array[], total: number): Float32Array {

@@ -2,6 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { AX_TARGET_BIN, HOST_BIN, HOST_TEST_BIN, buildHost } from "../../../native/build-host";
+// These tests open a small "reze-host test target" window on screen. They run only when asked
+// (`bun run test:host`), so a plain `bun test` never pops a window up on the user's screen (user, 2026-12-06).
+const windows = process.env.REZE_WINDOW_TESTS === "1";
 
 // Cooperative Control P1, on real processes: reze-host's activity monitor watching the harmless fixture window.
 // A "change Reze did not cause" is made by the fixture itself (stdin "window" / "focus"); a person acting is stood
@@ -62,7 +65,7 @@ probe?.close();
 const open: { close(): void }[] = [];
 afterAll(() => open.forEach((o) => o.close()));
 
-describe.skipIf(!mac || !trusted)("reze-host activity monitor (P1)", () => {
+describe.skipIf(!mac || !trusted || !windows)("reze-host activity monitor (P1)", () => {
   const start = async (binary = HOST_BIN) => {
     const f = fixture();
     open.push({ close: () => f.child.kill() });

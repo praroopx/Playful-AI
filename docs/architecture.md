@@ -11,7 +11,7 @@ How Playful AI is put together, why, and what has been verified. For setup and c
 │ electron/protocol.ts  serves the static export over app://desktop/ with a CSP   │
 │ electron/ipc.ts       IPC handlers: sender-origin check, then Zod validation    │
 │ electron/voice/       hold-to-talk, the voice session, model files              │
-│ electron/brain/       the AI brain: Groq, the GLM backup, keys, replies         │
+│ electron/brain/       the AI brain: Groq, its key, replies                      │
 └──────┬───────▲────────────────────────────────────────────────────────────────────┘
        │ fork  │ ipcRenderer.invoke / send / on            (channel names: packages/shared)
        ▼       │
@@ -19,7 +19,7 @@ How Playful AI is put together, why, and what has been verified. For setup and c
 │ electron/voice/engine.ts   Parakeet (speech → text), Kokoro (text → speech)       │
 └───────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────┴──────── preload (sandboxed, CommonJS, about 1 KB) ─────────────────┐
-│ electron/preload.ts   contextBridge.exposeInMainWorld("api", { 16 methods })     │
+│ electron/preload.ts   contextBridge.exposeInMainWorld("api", { 17 methods })     │
 └──────────────▲────────────────────────────────────────────────────────────────────┘
                │ window.api.getAppInfo()                 (type: DesktopApi)
 ┌──────────────┴──────── renderer (Next.js static export, no Node.js) ─────────────┐
@@ -59,13 +59,13 @@ The Electron code is bundled by `bun build` into `dist-electron/main.cjs`, `prel
 | Layer | Setting | Where |
 | --- | --- | --- |
 | Window | `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, plus `app.enableSandbox()` | `electron/window.ts`, `electron/main.ts` |
-| Bridge | the renderer gets only the sixteen `window.api` methods, never `ipcRenderer`; the event object is never passed through | `electron/preload.ts` |
+| Bridge | the renderer gets only the seventeen `window.api` methods, never `ipcRenderer`; the event object is never passed through | `electron/preload.ts` |
 | IPC | every handler rejects a sender whose frame origin is not the app's own (`isAllowedOrigin`); inputs go through `parseInput(schema, value)` | `electron/ipc.ts`, `packages/shared/src/ipc.ts` |
 | Navigation | `window.open` denied; `will-navigate` and `will-redirect` to another origin cancelled; `<webview>` blocked | `electron/window.ts` |
 | Permissions | every permission request and check is denied (camera, notifications, …) except the **microphone, audio only, for the app's own origin** (hold-to-talk). On macOS, main also asks the OS once with `systemPreferences.askForMediaAccess("microphone")` | `hardenSession()` in `electron/window.ts`, `microphoneAllowed()` in `electron/main.ts` |
 | Native code | speech inference runs in an Electron `utilityProcess`, so a crash in the native model code cannot take down the window | `electron/voice/engine-client.ts` |
-| Network | only the main process talks to the internet, and only to `https://api.groq.com` and, for the GLM backup, `https://api.z.ai` (both constants), carrying **text**: the transcript or a typed task plus the last few messages. Audio never leaves the Mac. The renderer's CSP still allows only its own origin | `electron/brain/groq.ts`, `zhipu.ts` |
-| Secrets | each provider's key has its own file, encrypted with the OS keychain (`safeStorage`): `<userData>/brain-key.bin` for Groq and `brain-key-zhipu.bin` for GLM (mode 600); without OS encryption a key is refused, never stored as plain text. Keys are never sent to the renderer, never logged, and the providers' error bodies are never shown. `GROQ_API_KEY` and `ZHIPU_API_KEY` from the root `.env.local` work only in unpackaged development builds | `electron/brain/key-store.ts` |
+| Network | only the main process talks to the internet, and only to `https://api.groq.com` (a constant), carrying **text**: the transcript or a typed task plus the last few messages. Audio never leaves the Mac. The renderer's CSP still allows only its own origin | `electron/brain/groq.ts` |
+| Secrets | the Groq key is encrypted with the OS keychain (`safeStorage`) in `<userData>/brain-key.bin` (mode 600; the removed GLM backup's `brain-key-zhipu.bin` is deleted at start); without OS encryption a key is refused, never stored as plain text. Keys are never sent to the renderer, never logged, and the provider's error bodies are never shown. `GROQ_API_KEY` from the root `.env.local` work only in unpackaged development builds | `electron/brain/key-store.ts` |
 | Activity monitor (Cooperative Control, P1–P3; wired in main on macOS, no UI yet) | while a run is armed, reze-host notices that a *person* acted on the target app: Accessibility notifications from the target pid only (the callback reads no value, title or text) plus the per-type "seconds since last input" counters, counted only while the target is in front. It reports one event `{event, kind, at}` (time rounded to 100 ms) and latches; mutating requests then fail `INTERRUPTED` until main clears the latch (only at the start of a run or an accepted Continue; the renderer cannot). **It must never read key codes, characters or pointer positions**, and it uses no event tap and no new permission. Enforced by source-scan tests | `native/reze-host/Monitor.swift`, `electron/automation/macos/monitor-privacy.test.ts` |
 | Content | production CSP on every `app://` response (below) | `electron/security.ts`, `electron/protocol.ts` |
 
@@ -81,7 +81,7 @@ default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-
 
 ## IPC
 
-The bridge has sixteen methods (`DesktopApi`), each with its own channel:
+The bridge has seventeen methods (`DesktopApi`), each with its own channel:
 
 | Method | Channel | Direction | Validation |
 | --- | --- | --- | --- |
@@ -94,13 +94,14 @@ The bridge has sixteen methods (`DesktopApi`), each with its own channel:
 | `endVoiceAudio(turn): Promise<void>` | `voice:audio-end` | renderer → main | `turn` checked; does nothing unless that turn was just stopped |
 | `cancelVoice(turn): Promise<void>` | `voice:cancel` | renderer → main | `turn` checked; the renderer lost or could not open the microphone: main ends the turn and frees the key |
 | `requestVoiceAccess(request): Promise<void>` | `voice:request-access` | renderer → main | must pass `VoiceAccessRequestSchema`: `"accessibility"` (macOS prompt, then main switches to hold mode once granted) or `"microphone-settings"` (opens a URL fixed in main; the page never sends a URL) |
-| `getBrainStatus(): Promise<BrainStatus>` | `brain:get-status` | renderer → main | `{ configured, source: keychain \| env \| none, model, fallback: { configured, source, model } }` (`fallback` is the GLM backup); never a key |
-| `setBrainKey(key): Promise<BrainStatus>` | `brain:set-key` | renderer → main | must pass `BrainKeySchema`: a Groq key (`gsk_` and 40–120 letters or digits) or a GLM key (`<id>.<secret>`, letters and digits); the key's shape picks its provider; encrypted and saved in that provider's file; the key is not echoed back |
-| `clearBrainKey(): Promise<BrainStatus>` | `brain:clear-key` | renderer → main | deletes every saved key (Groq and GLM) |
+| `getBrainStatus(): Promise<BrainStatus>` | `brain:get-status` | renderer → main | `{ configured, source: keychain \| env \| none, model }`; never a key |
+| `setBrainKey(key): Promise<BrainStatus>` | `brain:set-key` | renderer → main | must pass `BrainKeySchema`: a Groq key (`gsk_` and 40–120 letters or digits); encrypted and saved; the key is not echoed back |
+| `clearBrainKey(): Promise<BrainStatus>` | `brain:clear-key` | renderer → main | deletes the saved key |
 | `ask(task): Promise<AskResult>` | `brain:ask` | renderer → main | must pass `TaskTextSchema` (1–1000 characters after trimming); returns the answer text or a plain-English failure; not spoken |
 | `onAutomationEvent(listener)` | `automation:event` | main → renderer | one `AutomationEvent`, checked in main with `AutomationEventSchema` before it is sent: `paused` (task `id`, the activity `reason`, `done` and `left` step descriptions, at most 20 of 200 characters each, an optional `question` about an uncertain step), `resumed` (`id`) or `ended` (`id`, `say` up to 500 characters). No screen text, key or pointer data; the preload never passes the event object through |
 | `resumeAutomation(request): Promise<AutomationAnswer>` | `automation:resume` | renderer → main | must pass `AutomationResumeSchema` (strict: `id` a UUID, optional `uncertain`: `happened` or `redo`). The renderer only asks; main accepts once, for the one paused task's id, before its 10-minute expiry, then clears the host latch itself. Returns only `{ accepted }` |
 | `stopAutomation(request): Promise<AutomationAnswer>` | `automation:stop` | renderer → main | must pass `AutomationStopSchema` (strict `{ id }`). Terminal: the checkpoint is dropped and can never resume. Returns only `{ accepted }` |
+| `confirmAutomation(request): Promise<AutomationAnswer>` | `automation:confirm` | renderer → main | R5. Must pass `AutomationConfirmSchema` (strict `{ id, yes }`). Main's confirm gate accepts only the pending confirmation's id, once. A `yes` counts only if main itself saw a deliberate Return in the panel (`before-input-event`: a plain, non-repeating Return at least 400 ms after the card arrived, with no other key in the 800 ms before it); the page's word alone is refused. Main sends `confirm {id, text}` and `confirm-closed {id}` over `automation:event`; text longer than 200 characters or holding a secret is never shown, it is a "no". Returns only `{ accepted }` |
 
 On the renderer side, `getDesktopApi()` (`lib/desktop-api.ts`) is the only code that touches `window.api` and returns `null` outside Electron; `loadAppInfo()` (`lib/app-info.ts`) turns the call into `loading | ready | unavailable | error` and never throws.
 
@@ -112,7 +113,7 @@ On the renderer side, `getDesktopApi()` (`lib/desktop-api.ts`) is the only code 
 4. Add the method to the preload's `api` object in `apps/desktop/electron/preload.ts`.
 5. Add it to `fakeDesktopApi()` in `apps/desktop/lib/fake-desktop-api.ts`.
 6. Write tests for the schema and any renderer logic.
-7. Update the smoke test's `window.api exposes only the sixteen bridge methods` check in `apps/desktop/scripts/smoke.ts`.
+7. Update the smoke test's `window.api exposes only the seventeen bridge methods` check in `apps/desktop/scripts/smoke.ts`.
 
 ## The notch window and cross-platform design
 
@@ -148,7 +149,6 @@ transcript ─▶ responder.ts ─▶ Brain (interface, brain.ts) ─▶ groq.ts
 | Contract | `packages/shared/src/brain.ts`, `agent.ts` | `BRAIN_MODEL`, key and task schemas, `BrainStatus`, `AskResult`; the provider-neutral `ActionRequest` (`intent`, optional `app` and `details`, `sensitive`) |
 | Brain interface | `electron/brain/brain.ts` | `stream(system, history, signal)` yields `text` and `action` events; `BrainError` carries a plain-English, key-free message (`no-key`, `auth`, `rate-limit`, `offline`, `timeout`, `server`, `bad-response`). Replacing Groq means writing another `Brain`; nothing else changes |
 | Groq | `electron/brain/groq.ts` | `openai/gpt-oss-120b`, streaming, `reasoning_effort: "low"`, `include_reasoning: false` (the hidden reasoning is never requested, and ignored if it arrives), one tool `request_desktop_action` whose arguments are validated with `ActionRequestSchema` (malformed calls are dropped). 15 s to the first byte; Node's own `fetch`, no SDK |
-| Fallback | `electron/brain/fallback.ts`, `zhipu.ts` | Only when a Groq key exists: when Groq fails **before** an answer starts (rate limit, outage, timeout), the next brain answers: Zhipu's free `glm-4.7-flash` at `https://api.z.ai` (thinking off). A rate-limited brain is skipped until its wait is over; an answer that already started is never retried elsewhere (no repeated words); a bad key is never hidden by switching. Each provider has its own encrypted key file. |
 | Conversation | `electron/brain/conversation.ts` | The system prompt (one to three spoken sentences, plain text, never claim to have acted) and the last 6 messages, forgotten after 5 minutes idle; nothing is saved to disk |
 | Responder | `electron/brain/responder.ts` | Speaks each sentence as soon as it ends; a sentence Kokoro cannot say keeps its caption; without a key it says "I need a Groq key to answer. Add one in the panel." (spoken once, then reused); typed tasks get the whole answer as text |
 | Escape | `electron/voice/escape.ts`, `session.ts` | The session reports busy from listening until the reply should have finished playing; only then is Escape a global shortcut, and `interrupt()` aborts the recording, the brain request and the remaining speech, and the renderer drops queued audio |
@@ -194,6 +194,7 @@ release      ─▶ session.stop()  ─▶ "stopped"   ─▶ renderer records 2
 - **Kokoro is full precision on purpose.** The int8 build sounded rough to the user and was slower here (4.5 s vs 2.7 s for the same 6 s sentence); the user chose fp32 on 2026-12-05.
 - sherpa-onnx 2.x ignores Kokoro's `dataDir`/`lang`, so `espeak-ng-data` is not downloaded; the lexicon decides the language.
 - The two models use about 1.1 GB of memory in the utility process once both are loaded.
+- **Answering a question without the key** (user decision, 2026-12-06): when a spoken reply ends in "?", `electron/voice/session.ts` opens the microphone again once the reply should have finished playing (a new turn, same "listening" event, same earcon and notch). It waits up to 6 s for the user to start talking (louder than RMS 0.02), ends the turn after 0.8 s of quiet (below 0.01) and then answers as usual; nothing said closes it quietly. Escape or a ⌥ Space hold takes over at any time. A held-key turn never ends on silence.
 
 ### Packaging requirements (no installer exists yet)
 
@@ -208,12 +209,12 @@ release      ─▶ session.stop()  ─▶ "stopped"   ─▶ renderer records 2
 | `bun run typecheck` | `bun check` in each workspace. |
 | `bun run lint` | ESLint 9 with `eslint-config-next` (core web vitals and TypeScript). |
 | `bun run smoke` | Builds, launches the production app with a throwaway `--user-data-dir` and a local debug port (9333), and checks it through the Chrome DevTools Protocol. |
-| `bun run smoke:brain` | The real Groq brain through the app's own code (no Electron): a question and an action request. Needs `GROQ_API_KEY` in the root `.env.local`; skips without it. With `ZHIPU_API_KEY` set it runs the same checks against the GLM backup. Sends neutral test prompts only. |
+| `bun run smoke:brain` | The real Groq brain through the app's own code (no Electron): a question and an action request. Needs `GROQ_API_KEY` in the root `.env.local`; skips without it. Sends neutral test prompts only. |
 | `bun run eval:brain` | Reze's conversation quality against the real Groq brain through the app's own code: the user's example conversation, then prompt-injection attacks. Checks intent, memory, honesty (never "done"), no stray disclaimers and no leaks. Needs `GROQ_API_KEY`; `--runs <n>` repeats it. |
 | `bun run smoke:pause` | The paused-task card (Cooperative Control, P4) end to end in the production build, before R4/R5 connect real runs. A test-only hook in main (unpackaged + `PLAYFUL_E2E=1`, reached only through main's `--inspect` port) starts a fake three-step task (`electron/automation/pause-e2e.ts`: fake host, fake executor, harmless `set_volume` steps, confirmation always no) that pauses after its first step; it touches no app, no reze-host and no screen. 14 checks: the caption and the pause mark; the panel never opening by itself; the 340 × 196 card with its reason, steps and controls; no initial focus; Escape doing nothing while paused; Return pressing nothing; Close only hiding the panel; Continue resuming and ending the task; the uncertain step's question and two answers; Stop ending the task for good; no console errors or CSP violations. `--shots <dir>` saves screenshots. |
 | `bun run smoke:voice` | One real voice turn per run, with no human: the production build with Chromium's fake microphone fed a WAV that `say` makes at test time. A test-only hook in main (unpackaged + `PLAYFUL_E2E=1`, reached only through main's `--inspect` port) starts and stops the turn. Checks the transcript, the 340 × 84 caption window, the answer caption and its speech ending in a last chunk, that every microphone track is released, an action request answered honestly, and Escape: claimed only while busy, cancelling a streaming answer, aborting the brain request and given back afterwards. The brain is a local fake Groq server started by the script with a fake key, so nothing goes to the internet. Prints release-to-transcript latency. The fake microphone needs `--disable-features=AudioServiceSandbox` (test runs only: Chromium's sandboxed audio process cannot read the file). Skips when the models or `say` are missing. |
 
-The 35 smoke checks: loads over `app://`; closed, the window is panel-wide (340) and menu-bar tall, with the pill drawn in its middle; it sits at the top centre; `getAppInfo` returns the app's identity; the status line reads Connected; `window.api` exposes only its sixteen methods; voice status has the right shape; opening grows the window to the 340 × 106 panel; the caption sizes it to 340 × 84; a window size sent from the page is rejected; the paused card's size is refused while no task is paused (the panel's size instead); Continue with no paused task is refused; closing shrinks it back to the pill's height at the same width (no sideways jump); ending audio with no turn open is a no-op; a bad turn id is rejected; voice access requests only accept the two fixed actions; brain status says no key (Groq or backup) and never carries one; only a Groq- or GLM-shaped key can be saved; an empty typed task is rejected; sending bad audio does not throw in the page; no Node.js in the renderer; responses carry the CSP; the CSP never allows eval; `eval` is blocked; path traversal gets 404 and leaks nothing; an unknown route gets Next's 404 page with status 404; bundled scripts load (200); the microphone worklet is served as JavaScript; it loads into a 16 kHz AudioContext under the CSP; `window.open` is blocked; navigation to other sites is blocked; the camera permission is denied; the microphone permission is allowed; no console errors or CSP violations while loading; the voice and pause test hooks are absent without `PLAYFUL_E2E`.
+The 35 smoke checks: loads over `app://`; closed, the window is panel-wide (340) and menu-bar tall, with the pill drawn in its middle; it sits at the top centre; `getAppInfo` returns the app's identity; the status line reads Connected; `window.api` exposes only its seventeen methods; voice status has the right shape; opening grows the window to the 340 × 106 panel; the caption sizes it to 340 × 84; a window size sent from the page is rejected; the paused card's size is refused while no task is paused (the panel's size instead); Continue with no paused task is refused; closing shrinks it back to the pill's height at the same width (no sideways jump); ending audio with no turn open is a no-op; a bad turn id is rejected; voice access requests only accept the two fixed actions; brain status says no key and never carries one; only a Groq-shaped key can be saved; an empty typed task is rejected; sending bad audio does not throw in the page; no Node.js in the renderer; responses carry the CSP; the CSP never allows eval; `eval` is blocked; path traversal gets 404 and leaks nothing; an unknown route gets Next's 404 page with status 404; bundled scripts load (200); the microphone worklet is served as JavaScript; it loads into a 16 kHz AudioContext under the CSP; `window.open` is blocked; navigation to other sites is blocked; the camera permission is denied; the microphone permission is allowed; no console errors or CSP violations while loading; the voice and pause test hooks are absent without `PLAYFUL_E2E`.
 
 The smoke test evaluates with DevTools' `allowUnsafeEvalBlockedByCSP` turned **off**. The protocol's default lifts the CSP's eval block for code DevTools injects, which once made `eval` look allowed when it was not. Every DevTools call has a 10-second limit, and the connection retries, so a stuck step fails with its name instead of hanging.
 
@@ -278,7 +279,7 @@ These are **known issues**, not features. None is fixed yet.
 - **Kokoro (sherpa-onnx 2.0.3) crashes on text with no word it knows and silently skips digits.** Since Task 8 the engine turns numbers into words and never sends Kokoro a text without a known word, so "123", "😀" and "xyzzyq" no longer crash it and "3 PM" is spoken. Not handled yet: currency ("$5" is read as "five"), fractions ("1/2" is "one slash two"), and dates, which are read as written ("12/05" → "twelve slash oh five") because month and day order is ambiguous. A crash that still happens is contained in the utility process.
 - **Licences to settle before distribution:** `uiohook-napi` (MIT) compiles in `libuiohook`, which is **LGPL-3.0-or-later**; and Parakeet's CC-BY-4.0 needs visible credit in the shipped app, not only in the repo.
 - The renderer now imports runtime values (sample rate, the reply text) from `@desktop-agent/shared`, so Zod is in the renderer bundle.
-- The closed pill has no controls; the open panel has the task box and, when needed, one text button: "Add backup key", "Remove key", "Enable hold-to-talk" or "Open microphone settings".
+- The closed pill has no controls; the open panel has the task box and, when needed, one text button: "Remove key", "Enable hold-to-talk" or "Open microphone settings".
 - There is no packaged app, auto-update or code signing.
 
 ## Decisions log
@@ -314,5 +315,5 @@ These are **known issues**, not features. None is fixed yet.
 | A test-only hook in main for `smoke:voice` | Needed to drive a turn without a keyboard; it exists only unpackaged with `PLAYFUL_E2E=1`, is reachable only through main's `--inspect` port, and `bun run smoke` checks it is absent otherwise. |
 | The smoke test uses its own `--user-data-dir` | A running copy's single-instance lock and data are left alone. |
 | The notch window keeps one width (340) and x; only its height changes, and it lets clicks through unless open | Resizing x and width together made macOS show one stale frame on close, and the eyes jumped 40 pt (caught in a frame-by-frame screen capture, 2026-12-05). With a fixed width the transparent sides would block the menu bar, so the window ignores clicks while closed or captioned and still forwards mouse moves for hover. |
-| GLM-4.7-Flash only as a backup to Groq | Groq stays the brain. Z.ai answers only when a Groq key exists and Groq fails before an answer starts (rate limit, server error, timeout), so a free-tier limit does not leave Reze silent; GLM is never used without a Groq key. |
+| No backup brain (2026-12-06) | The GLM-4.7-Flash backup was removed at the user's request ("useless"): Groq is the only brain, and when its limit is reached Reze says so. |
 | No spoken filler while thinking | The user found "Hmm." grating; the lavender waveform shows Reze is thinking, and short earcons mark the microphone opening, closing and errors. |

@@ -352,3 +352,105 @@ Each step ends with its tests green plus the four project checks.
 **Still to do before R3 is done:**
 - the full comparison once, after Groq's limit resets;
 - the investigation of the note-task failure (the script now prints each failure's reason).
+
+## R3 live validation (2026-12-06): done. The daily limit had cleared; all 3 Groq keys checked working.
+
+`bun run eval:plan` against the real Groq brain (gpt-oss-120b) with a fake executor (nothing happened on the Mac), one request at a time, paced under the per-minute limit.
+
+**First live run (plan mode):**
+- 1.75 calls and 2,312 tokens per task on average, against ReAct's 3.0 calls and 5,134 tokens.
+- 2 of 4 tasks were marked wrong.
+
+**Causes found with the new `--trace` flag** (it prints each plan, each re-plan's reason, and Groq's in-stream error type and the model's failed output, never the request or the key):
+
+1. **Groceries (the open failure from R3).**
+   - Cause: the model sent `{skill: "new_note", params}`, treating an action as a skill. The tool schema's `skill` enum made Groq reject the call (`tool_use_failed`).
+   - Fix: there is no enum now. agent-core reads an action name in `skill` as that one step, still fully validated.
+2. **Garbled tool name.**
+   - Cause: the model sometimes writes the tool's name as `type_submit_plan`, and Groq rejects the call.
+   - Fix: the Groq client recovers the call from Groq's `failed_generation`, but only when the name is an offered tool's or ends with exactly one of them and the arguments are an object. agent-core then validates it like any call.
+3. **Empty fields.**
+   - Cause: empty fields (`expect: {}`, `skill: ""`, `params: {}`) were refused as malformed and cost a re-plan.
+   - Fix: they now mean "not given".
+4. **A skill dropped part of a task.**
+   - Cause: "open TextEdit and type hello world" came back as the `open_app` skill alone.
+   - Fix: the tool now says to use a skill only when it does the whole task.
+5. **Stale eval expectation.** Spotify expected `play_pause`; R3 had deliberately replaced it with an explicit `play`.
+
+**Final run** (plan mode, 2 runs × 4 tasks):
+- 7 of 8 correct.
+- 1.25 calls and 1,186 tokens on average, against a target of ≤ 2.5K tokens.
+- 1 call each for Spotify, volume and the note.
+- The one miss was the `skill: ""` beside steps case, fixed afterwards (item 3).
+
+**Note:** a call recovered from `tool_use_failed` reports no token usage, so its tokens are not counted.
+
+**Tests added:**
+- agent-core `plan.test.ts`: action-as-skill, empty expectation, empty skill and params.
+- `groq.test.ts`: recovery, with refusal of unknown names, unreadable output and no-tools mode.
+
+## R4 + R5 status (2026-12-06): built and wired; typed and spoken tasks now act. Not yet tried on real apps.
+
+**Built** (three agents in parallel on separate files, then wiring and fixes in this session):
+
+- **R4 router** (`electron/automation/router.ts`): reze-host first; AppleScript or agent-desktop as fallback.
+  - Fallback happens only when the first channel certainly did nothing: the host is unavailable, or it answered with a "safe" code. It never follows INTERRUPTED, CANCELLED, a timeout or an unsafe failure.
+  - A step is resolved and executed on the same channel. Handles are tagged, and a forged handle is refused.
+  - `check` and `observe` use the host first.
+  - A spoof test passes: the model said "Save", the element was "Delete all saved", and the confirmation names "Delete all saved".
+- **R5 confirmation:**
+  - The confirm gate (`confirm.ts`) holds one pending confirmation, with a 15 s timeout that means no.
+  - The confirm card replaces the task box in the panel.
+  - Yes only by a deliberate Return, checked by main itself. Escape or Cancel means no.
+  - Text that can't be shown whole is a "no": over 200 characters, holding a secret, or clipped on the card.
+- **Action log** (`action-log.ts`): 30 days in `userData/action-log`. Written text is stored as its length only, secrets are redacted, and read results are left out.
+- **Permission words** (`permissions.ts`): plain sentences for missing Accessibility or Automation permission.
+- **Never read** (default list): 1Password, Keychain Access, Passwords; versioned names such as "1Password 7" are matched. Messages was taken off at the user's request on 2026-12-06: Reze should read chats.
+- **Wiring** (`main.ts`): the responder gets the automation. Plans and explorations run under Cooperative Control.
+  - Escape cancels a typed task (one owner per task), replacing the old 30-second cutoff.
+  - No real automation in test runs (`PLAYFUL_E2E`).
+
+**Independent review found 11 issues; all fixed or explained:**
+
+1. **Must:** the confirm card's focus steal made every confirmation pause its own task. Fix: the notch is a non-activating panel, so it no longer activates the app. smoke:pause checks the front app stays in front; the check was shown to fail with the old code.
+2. **Must:** a brain error mid-run locked automation until restart. Fix: the control is freed and the monitor disarmed (test).
+3. **Must:** a second typed task dropped the first one's Escape. Fix: one Escape owner per task.
+4. Main took the page's word for "yes". Fix: main's own Return check (unit tests, plus smoke checks that a forged yes is refused).
+5. The Never-read list missed versioned names. Fix: they now match. Not fixed: agent-desktop's own app-name matching was not checked.
+6. Exploration ran unwatched. Fix: `CooperativeControl.explore`; a person taking over stops it.
+7. **Not changed:** read text in replies. Plans cannot contain read steps. An exploration's final answer is the model's own words, kept like any chat answer.
+8. Typed text with invisible characters showed differently on the card. Fix: it is now refused.
+9. The log kept note bodies and titles. Fix: they are stored as length only.
+10. Escape on a typed task said "took too long". Fix: it now says "Stopped."
+11. Tool-name recovery matched too loosely. Fix: only known garbles ("type_…") are recovered.
+
+**Not done:**
+- No run on real apps yet; everything is tested with fakes.
+- The Never-read list can't be edited in the app.
+- The per-app AX quality score and the AXObserver cache are deferred.
+- `read_app` is not on the host.
+
+## After the first real runs (2026-12-06): reading and sending
+
+The user's first live tests found four gaps: Reze couldn't read their messages or browser, couldn't drop a prompt into the Claude chat, sounded robotic, and repeated itself. Changes:
+
+- **Reading.**
+  - `read_app` now carries the window's text (messages, page text, documents), not only control names. This is the user's choice: "if he can't read my messages then this whole project is crap".
+  - It runs through reze-host `ax.read` and is rendered by `macos/read-app.ts`: password fields show only that they are one, secrets are hidden, and it is cut at 8,000 characters.
+  - Messages is off the Never-read list; only the password stores stay on it.
+  - The plan prompt sends screen questions to `explore`, which can read.
+- **Typing like a keyboard** (reze-host `ax.type`), for web chat boxes that refuse a set value:
+  - keys go to the target app's process only (`postToPid`), from a private event source, so the activity monitor doesn't mistake them for the person;
+  - existing text is cleared through Accessibility first;
+  - the result is read back.
+- **Sending.** `type_text` gained `submit`. The one confirmation says "…, then press Return to send it", and Return is pressed only if the text read back exactly. agent-desktop can't send, so a send there is refused before anything is typed.
+- **Chromium/Electron apps.**
+  - Element names now fall back to placeholder text ("Reply to Claude…").
+  - Switching an app's accessibility on counts as Reze's own action for 1.5 s; native apps refuse the switch and stay fully watched.
+  - A search right after the switch retries while the app builds its tree.
+- **Verified live** against a Chromium chat box (an Electron test window, 6 runs): found, typed, verified, sent, no false pause.
+- **Speech:** see the responder.
+  - The model's sentence beside a plan is dropped.
+  - Slow steps are announced ("Opening WhatsApp!"); no "Thinking." (removed 2026-12-06: it fired on greetings and sounded sad)
+  - Failures say "Sorry, …".
+  - The same app-level step twice in a row runs once.

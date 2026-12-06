@@ -19,7 +19,7 @@ type Node = { id: string; role: string; name?: string; secure?: boolean; enabled
 const asCandidate = (n: Node): Candidate => ({ handle: n.id, role: n.role, name: n.name ?? "", secure: n.secure === true, enabled: n.enabled !== false });
 const failure = (e: HostFailure): ExecFailure => ({ ok: false, code: e.code, message: e.message, retry: e.retry });
 
-type UiArgs = { app: string; target: Selector; text?: string };
+type UiArgs = { app: string; target: Selector; text?: string; submit?: boolean };
 
 /**
  * Targeted actions through reze-host (Task 10, R3): resolve a selector against the live app just before acting
@@ -57,8 +57,21 @@ export function createHostUi(client: HostClient): Required<Pick<Executor, "resol
         return r.ok ? { ok: true, detail: `Clicked “${target.name}” in ${app}.` } : failure(r.error);
       }
       if (name === "type_text") {
-        const r = await client.request<{ verified: boolean }>("ax.setValue", { element: target.handle, value: text }, { signal });
-        return r.ok ? { ok: true, detail: `Typed into ${target.name || "the field"} in ${app}.`, verified: r.result.verified } : failure(r.error);
+        const field = target.name || "the field";
+        const { submit } = rawArgs as UiArgs;
+        if (!submit) {
+          const r = await client.request<{ verified: boolean }>("ax.setValue", { element: target.handle, value: text }, { signal });
+          if (r.ok && r.result.verified) return { ok: true, detail: `Typed into ${field} in ${app}.`, verified: true };
+          // Only a field that refused (nothing happened) or took the value unchecked is typed into like a keyboard.
+          if (!r.ok && r.error.code !== "NOT_SUPPORTED") return failure(r.error);
+        }
+        // Web chat boxes (contenteditable) refuse a set value; keystrokes to that app only, Return only once checked.
+        const k = await client.request<{ verified: boolean; submitted: boolean }>("ax.type", { element: target.handle, text, submit: submit === true }, { signal });
+        if (!k.ok) return failure(k.error);
+        if (submit && !k.result.submitted) {
+          return { ok: false, code: "NOT_VERIFIED", message: `I typed into ${field} in ${app} but couldn’t check the text, so I didn’t send it.`, retry: "unsafe" };
+        }
+        return { ok: true, detail: submit ? `Typed into ${field} in ${app} and sent it.` : `Typed into ${field} in ${app}.`, verified: k.result.verified };
       }
       return { ok: false, code: "NOT_SUPPORTED", message: `${name} isn’t a control action.`, retry: "safe" };
     },
@@ -68,7 +81,9 @@ export function createHostUi(client: HostClient): Required<Pick<Executor, "resol
      */
     async checkEffect(name, rawArgs, signal, target) {
       const { app, text } = rawArgs as UiArgs;
-      if (name !== "type_text" || !target || target.secure || !text || text.length > 200) return "unknown";
+      // Type-and-send can't be judged from the field: typed-not-sent still shows the text, sent shows nothing (final
+      // review). So the user decides, never a guess that could send twice.
+      if (name !== "type_text" || !target || target.secure || !text || text.length > 200 || (rawArgs as UiArgs).submit) return "unknown";
       const found = await client.request<{ matches: (Node & { value?: string })[] }>("ax.find", { app: { name: app }, scope: "app", name: target.name, match: "exact", maxResults: 5 }, { signal });
       if (!found.ok) return "unknown";
       const values = found.result.matches.filter((m) => m.role === target.role && !m.secure).map((m) => m.value ?? "");

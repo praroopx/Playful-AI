@@ -16,6 +16,7 @@
     "smoke": "bun scripts/smoke.ts",
     "smoke:voice": "bun scripts/smoke-voice.ts",
     "smoke:pause": "bun scripts/smoke-pause.ts",
+    "test:host": "REZE_WINDOW_TESTS=1 bun test electron/automation/macos",
     "smoke:brain": "bun --env-file=../../.env.local scripts/smoke-brain.ts",
     "eval:brain": "bun --env-file=../../.env.local scripts/eval-brain.ts",
     "eval:plan": "bun --env-file=../../.env.local scripts/eval-plan.ts",

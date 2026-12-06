@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { useAutomation } from "@/hooks/use-automation";
+import { useConfirm } from "@/hooks/use-confirm";
 import { useIdleLife } from "@/hooks/use-idle-life";
 import { useNotch } from "@/hooks/use-notch";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -14,6 +15,7 @@ import { bridgeStatus } from "@/lib/format";
 import { notchPath } from "@/lib/notch-path";
 import { formatAccelerator } from "@/lib/shortcut";
 import { voiceCaption } from "@/lib/voice-copy";
+import { ConfirmCard } from "./confirm-card";
 import { Eyes } from "./eyes";
 import styles from "./notch.module.css";
 import { PausedCard } from "./paused-card";
@@ -63,8 +65,11 @@ export function Notch() {
   const voiceCap = voiceCaption(voice);
   // Voice wins the caption; otherwise the 4 s "Paused. You clicked." when a task pauses.
   const caption = voiceCap ?? (automation.justPaused ? pausedCaption(automation.justPaused) : null);
-  const notch = useNotch(caption !== null, paused !== null);
-  const card = paused !== null && notch.pausedCard;
+  const confirm = useConfirm();
+  const asking = confirm.asking;
+  const notch = useNotch(caption !== null, paused !== null, asking !== null);
+  // In the open panel a confirmation (R5) comes first, then the paused card, then the task box.
+  const card = paused !== null && notch.pausedCard && !asking;
   const appInfo = useAppInfo();
   const reduced = useReducedMotion();
   const idle = useIdleLife(!reduced);
@@ -117,7 +122,7 @@ export function Notch() {
 
   return (
     <main
-      className={`${styles.stage} ${notch.open ? styles.open : ""} ${notch.caption ? styles.captioned : ""} ${card ? styles.carded : ""}`}
+      className={`${styles.stage} ${notch.open ? styles.open : ""} ${notch.caption ? styles.captioned : ""} ${card ? styles.carded : ""} ${asking ? styles.confirming : ""}`}
       onPointerEnter={notch.pointerEnter}
       onPointerLeave={notch.pointerLeave}
       style={{ ...geometry, ...shapes }}
@@ -156,7 +161,7 @@ export function Notch() {
           ? `Reze: ${SPOKEN_PHASE[bars]}`
           : voiceCap
             ? `Reze: ${voice.answer || voiceCap}`
-            : paused && !card
+            : paused && !card && !asking
               ? pausedAnnouncement(paused.task)
               : `Playful AI: ${status.label}`}
       </p>
@@ -170,8 +175,18 @@ export function Notch() {
           onClose={notch.close}
         />
       )}
-      {/* The card takes the task box's place while it shows. */}
-      {!card && (
+      {asking && (
+        <ConfirmCard
+          open={notch.open}
+          id={asking.id}
+          text={asking.text}
+          sending={asking.sending}
+          keyName={platform === "darwin" ? "Return" : "Enter"}
+          onAnswer={confirm.answer}
+        />
+      )}
+      {/* A card takes the task box's place while it shows. */}
+      {!card && !asking && (
         <TaskPanel
           key={notch.open ? "open" : "closed"}
           open={notch.open}

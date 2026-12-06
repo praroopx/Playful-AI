@@ -87,7 +87,6 @@ const electron = Bun.spawn(
       PLAYFUL_E2E: "1",
       PLAYFUL_E2E_BRAIN_URL: `http://127.0.0.1:${fakeGroq.port}/chat`,
       GROQ_API_KEY: `gsk_${"e2eFakeKey".repeat(5)}`, // never a real key: the test app only talks to fakeGroq
-      ZHIPU_API_KEY: "", // the GLM backup stays off in tests: nothing reaches a real provider
     },
   },
 );

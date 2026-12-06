@@ -21,13 +21,20 @@ struct AppRef {
 
   var label: String { name ?? bundleId ?? "pid \(pid ?? 0)" }
 
+  /// One spelling per app, like agent-core's appKey: macOS names some apps with invisible marks ("\u{200E}WhatsApp",
+  /// live 2026-12-06), so format characters are removed, Unicode is normalised and case is ignored.
+  private func appKey(_ s: String) -> String {
+    String(String.UnicodeScalarView(s.precomposedStringWithCompatibilityMapping.unicodeScalars.filter { $0.properties.generalCategory != .format }))
+      .trimmingCharacters(in: .whitespaces).lowercased()
+  }
+
   func running() -> NSRunningApplication? {
     if let pid { return NSRunningApplication(processIdentifier: pid) }
     let apps = NSWorkspace.shared.runningApplications
     if let bundleId { return apps.first { $0.bundleIdentifier == bundleId } }
-    let wanted = name!.lowercased()
-    return apps.first { $0.activationPolicy == .regular && $0.localizedName?.lowercased() == wanted }
-      ?? apps.first { $0.localizedName?.lowercased() == wanted }
+    let wanted = appKey(name!)
+    return apps.first { $0.activationPolicy == .regular && appKey($0.localizedName ?? "") == wanted }
+      ?? apps.first { appKey($0.localizedName ?? "") == wanted }
   }
 
   /// Where the app is installed. Names are looked up only in the standard Applications folders (no search
@@ -38,7 +45,7 @@ struct AppRef {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     for dir in ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", "\(home)/Applications"] {
       guard let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else { continue }
-      if let hit = entries.first(where: { $0.lowercased() == "\(name.lowercased()).app" }) { return URL(fileURLWithPath: dir).appendingPathComponent(hit) }
+      if let hit = entries.first(where: { $0.hasSuffix(".app") && appKey(String($0.dropLast(4))) == appKey(name) }) { return URL(fileURLWithPath: dir).appendingPathComponent(hit) }
     }
     return nil
   }
@@ -85,6 +92,9 @@ enum Apps {
   static func launch(_ params: Params, job: Job) throws -> [String: Any] {
     let ref = try AppRef(params)
     let activate = try params.bool("activate", default: true)
+    // Checked BEFORE launching, so "safe" is true: nothing happened yet (R4 review: a late check made the router's
+    // AppleScript fallback open the app a second time).
+    if activate && !AXIsTrusted() { throw HostError("ACCESSIBILITY_DENIED", "I need the Accessibility permission to bring apps forward.", retry: "safe") }
     let started = DispatchTime.now().uptimeNanoseconds
     var launched = false
     var app = ref.running()
@@ -103,7 +113,6 @@ enum Apps {
     }
     guard let app else { throw HostError("LAUNCH_FAILED", "\(ref.label) didn’t open.") }
     try job.check()
-    if activate && !AXIsTrusted() { throw HostError("ACCESSIBILITY_DENIED", "I need the Accessibility permission to bring apps forward.", retry: "safe") }
     let front = activate ? try bringForward(app, job: job) : false
     return ["app": appInfo(app), "launched": launched, "frontmost": front, "ms": Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6]
   }

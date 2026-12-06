@@ -44,7 +44,6 @@ This downloads Parakeet (speech to text) and Kokoro (text to speech) from Huggin
 1. Get a key at console.groq.com (the free tier is enough for one person).
 2. Put `GROQ_API_KEY=gsk_…` in `.env.local` at the repository root (Git ignores it); `bun run dev` and `bun run smoke:brain` load it. The panel has no "Add Groq key" button, and a packaged app ignores `.env.local`, so a packaged app cannot get a Groq key yet.
 3. A key saved earlier in the panel still works and is encrypted with your Mac's keychain; **Remove key** in the panel forgets it.
-4. **Optional free backup:** with a Groq key set, when Groq's free limit is reached (or Groq fails before it starts answering), Reze can answer with Zhipu's free GLM-4.7-Flash instead. It is never used without a Groq key. Get a key at z.ai (API keys), then paste it into the same key field (or set `ZHIPU_API_KEY` in `.env.local`). Your text then also goes to Z.ai when Groq is busy.
 
 ## Commands
 
@@ -57,7 +56,7 @@ Run these from the repository root.
 | `bun run start` | Runs the production build: Electron serves `out/` over `app://desktop/`. Run `bun run build` first. |
 | `bun run smoke` | Builds, launches the production app in a throwaway profile and runs 33 security and behaviour checks. `-- --no-build` skips the build. |
 | `bun run voice:models` | Downloads and verifies the voice models (see above). |
-| `bun run smoke:brain` | Asks the real Groq brain neutral test questions through the app's own code (and the GLM backup too when `ZHIPU_API_KEY` is set). Needs a key in `.env.local`. |
+| `bun run smoke:brain` | Asks the real Groq brain neutral test questions through the app's own code. Needs a key in `.env.local`. |
 | `bun run eval:brain` | Checks Reze's conversation quality and prompt-injection resistance against the real Groq brain. Needs `GROQ_API_KEY` in `.env.local`. |
 | `bun run smoke:voice` | One real voice turn per run through a fake microphone (macOS `say`), checking the transcript, caption, reply and that the mic is released. Needs the models. |
 | `bun test` | All unit tests (Bun's test runner). |
@@ -80,7 +79,7 @@ apps/desktop/                 the Electron app
   hooks/  lib/  types/        renderer logic, pure helpers, window.api typing
   electron/                   main process, preload, app:// protocol, security, notch window maths
   electron/voice/             hold-to-talk, voice session, speech engine (utility process), model pins
-  electron/brain/             the AI brain: Groq, the GLM backup, encrypted keys, spoken replies
+  electron/brain/             the AI brain: Groq, its encrypted key, spoken replies
   public/                     pcm-capture.worklet.js (microphone capture)
   scripts/                    dev.ts (dev launcher), smoke.ts (smoke test), voice-models.ts (model download)
   voice-models.lock.json      pinned model files with sizes and SHA-256

@@ -137,6 +137,35 @@ describe("Groq brain", () => {
     await expect(run(f)).rejects.toMatchObject({ kind: "server" });
   });
 
+  // R3 live (2026-12-06): gpt-oss sometimes garbles the tool's name ("type_submit_plan"); Groq then rejects the call
+  // in-stream (tool_use_failed) and sends the model's output back. A call to an offered tool is recovered from it.
+  describe("tool_use_failed: recovering the model's call", () => {
+    const tools = [
+      { name: "submit_plan", description: "Plan.", parameters: { type: "object" } },
+      { name: "explore", description: "Explore.", parameters: { type: "object" } },
+    ];
+    const failed = (generation: string) =>
+      fakeFetch(`data: ${JSON.stringify({ error: { type: "invalid_request_error", code: "tool_use_failed", failed_generation: generation } })}\n\n`);
+    const plan = (f: ReturnType<typeof fakeFetch>) => collect(createGroqBrain({ key: () => KEY, fetch: f.fetch, timeoutMs: 1000 }).stream("s", [], new AbortController().signal, tools));
+
+    test("a garbled name ending in an offered tool's name is that tool, with the model's arguments", async () => {
+      const events = await plan(failed(JSON.stringify({ name: "type_submit_plan", arguments: { skill: "play_music", params: { app: "Spotify" } } })));
+      expect(events).toEqual([{ type: "tool", call: { id: "call_recovered", name: "submit_plan", args: { skill: "play_music", params: { app: "Spotify" } } } }]);
+    });
+
+    test("an exact name is recovered too (a schema mismatch Groq refused)", async () => {
+      expect((await plan(failed(JSON.stringify({ name: "explore", arguments: { goal: "look" } }))))[0]).toMatchObject({ type: "tool", call: { name: "explore" } });
+    });
+
+    test("anything else is still a plain error: an unknown tool, unreadable output, or no tools offered", async () => {
+      await expect(plan(failed(JSON.stringify({ name: "rm_rf", arguments: {} })))).rejects.toMatchObject({ kind: "server" });
+      await expect(plan(failed(JSON.stringify({ name: "dont_explore", arguments: {} })))).rejects.toMatchObject({ kind: "server" }); // only known garbles
+      await expect(plan(failed("not json"))).rejects.toMatchObject({ kind: "server" });
+      await expect(plan(failed(JSON.stringify({ name: "submit_plan", arguments: "x" })))).rejects.toMatchObject({ kind: "server" });
+      await expect(run(failed(JSON.stringify({ name: "submit_plan", arguments: {} })))).rejects.toMatchObject({ kind: "server" });
+    });
+  });
+
   test("a 4xx error (bad or too-long request) is not an outage, so it never switches providers (review M2)", async () => {
     for (const status of [400, 404, 413, 422]) {
       const error = (await run(fakeFetch("{}", status)).catch((e) => e)) as BrainError;

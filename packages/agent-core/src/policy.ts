@@ -13,7 +13,9 @@ export function appKey(name: string): string {
 }
 export const onNeverRead = (app: string, neverRead: readonly string[]) => onList(app, neverRead);
 const onList = (app: string | undefined, neverRead: readonly string[]) =>
-  app === undefined ? undefined : neverRead.find((name) => appKey(name) === appKey(app));
+  app === undefined ? undefined : neverRead.find((name) => sameApp(appKey(name), appKey(app)));
+/** "1password" covers "1password 7" and "1password-beta" (a version or edition after a space, dash or dot), not "1passwordx". */
+const sameApp = (listed: string, asked: string) => asked === listed || (asked.startsWith(listed) && /^[\s\-–—._(]/.test(asked.slice(listed.length)));
 
 /**
  * What may run, decided here and never by the model. Evaluated again against the RESOLVED target right before
@@ -25,5 +27,5 @@ export function decide<Args>(spec: ActionSpec<Args>, args: Args, neverRead: read
   const blocked = onList(named, neverRead) ?? onList(target?.app, neverRead);
   if (blocked) return { verdict: "deny", reason: `${blocked} is on the Never read list.` };
   if (target?.secure) return { verdict: "deny", reason: "That’s a password field; I never type into or read those." };
-  return { verdict: spec.risk === "confirm" ? "confirm" : "run" };
+  return { verdict: spec.risk === "confirm" || spec.confirmIf?.(args) === true ? "confirm" : "run" };
 }

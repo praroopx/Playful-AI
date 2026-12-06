@@ -42,6 +42,8 @@ export const SKILLBOOK: readonly Skill[] = [
   }),
 ];
 
+/** "Quiet Time", "quiet_time" and "quiet time" are one skill name (Phase A review). */
+export const skillKey = (name: string) => name.trim().toLowerCase().replace(/[\s_]+/g, " ");
 export const SkillRefSchema = z.strictObject({ skill: z.string().trim().min(1).max(64), params: z.record(z.string(), z.unknown()).default({}) });
 const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "value"}: ${i.message}`).join("; ");
 
@@ -49,7 +51,7 @@ const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "va
 export function expandSkill(raw: unknown, skills: readonly Skill[] = SKILLBOOK): { ok: true; plan: { steps: PlanStep[] } } | { ok: false; problem: string } {
   const ref = SkillRefSchema.safeParse(raw);
   if (!ref.success) return { ok: false, problem: `The skill reference is malformed (${issues(ref.error)}). Send {skill, params} or {steps}, not both.` };
-  const found = skills.find((s) => s.id === ref.data.skill); // an array search: "__proto__" or "constructor" match nothing
+  const found = skills.find((s) => skillKey(s.id) === skillKey(ref.data.skill)); // an array search: "__proto__" or "constructor" match nothing
   if (!found) return { ok: false, problem: `There is no skill called ${ref.data.skill}.` };
   const params = found.params.safeParse(ref.data.params);
   if (!params.success) return { ok: false, problem: `Skill ${found.id}: ${issues(params.error)}` };

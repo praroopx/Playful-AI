@@ -10,7 +10,8 @@ const signal = new AbortController().signal;
 
 test("every action in the catalog has a macOS handler", async () => {
   const executor = createMacExecutor(async () => ({ ok: true, stdout: "" }), { binary: "b", helper: "h", home: "/tmp" });
-  for (const spec of CATALOG) {
+  // The drawing actions go through reze-host's clipboard methods only (router.test.ts).
+  for (const spec of CATALOG.filter((s) => !s.name.endsWith("_drawing"))) {
     const result = await executor.execute(spec.name, {}, signal).catch(() => null);
     expect(result === null || result.ok || result.code !== "NOT_SUPPORTED").toBe(true);
   }
@@ -33,6 +34,6 @@ test("prerequisite check: an installed app passes, a missing one is reported, no
   const executor = createMacExecutor(async (file, args) => (calls.push([file, ...args]), args[1] === "Spotify" ? { ok: true, stdout: "" } : { ok: false, kind: "failed", code: 1, stderr: "" }), { binary: "b", helper: "h", home: "/tmp" });
   expect(executor.platform).toBe("darwin");
   expect(await executor.check!({ app: "Spotify" }, signal)).toEqual({ ok: true });
-  expect(await executor.check!({ app: "Nope" }, signal)).toMatchObject({ ok: false, code: "APP_NOT_FOUND", message: "Nope isn’t installed." });
+  expect(await executor.check!({ app: "Nope" }, signal)).toMatchObject({ ok: false, code: "APP_NOT_FOUND", message: "I can’t find an app called “Nope” on this Mac. What do you use for it, a website or another app?" });
   expect(calls).toEqual([["open", "-Ra", "Spotify"], ["open", "-Ra", "Nope"]]);
 });

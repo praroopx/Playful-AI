@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MAX_UTTERANCE_SAMPLES, type VoiceEvent } from "@desktop-agent/shared";
 import { BrainError } from "../brain/brain";
 import type { ReplyPart } from "../brain/responder";
-import { MIN_SPEECH_SAMPLES, VoiceSession, type VoiceSessionDeps } from "./session";
+import { FOLLOW_UP_SILENCE_SAMPLES, FOLLOW_UP_WAIT_MS, MIN_SPEECH_SAMPLES, VoiceSession, type VoiceSessionDeps } from "./session";
 
 const speech = (n = MIN_SPEECH_SAMPLES) => new Float32Array(n).fill(0.1);
 
@@ -393,5 +393,92 @@ describe("VoiceSession", () => {
     session.stop();
     await finish();
     expect(timers.at(-1)?.ms).toBeGreaterThanOrEqual(2000); // released at about 5 s, not 4 s
+  });
+});
+
+// User, 2026-12-06: "if he asked me a question he should automatically activate the voice for my response".
+describe("a spoken question opens the microphone again for the answer", () => {
+  const asking = (answer: string): Partial<VoiceSessionDeps> => ({
+    respond: async function* (): AsyncIterable<ReplyPart> {
+      yield { answer };
+      yield { audio: { samples: new Float32Array(24_000), sampleRate: 24_000 } };
+    },
+  });
+  const quiet = (n: number) => new Float32Array(n);
+  /** One spoken turn up to the end of its reply; then the reply's "played" timer is run. */
+  async function askAndPlay(t: ReturnType<typeof setup>) {
+    await t.session.start();
+    t.audio(speech(8000));
+    t.session.stop();
+    await t.finish();
+    t.timers.at(-1)!.run(); // the reply has had time to play
+    await Bun.sleep(0); // start() waits for the microphone check
+  }
+
+  test("a reply ending in “?” listens again once it has played, as a new turn", async () => {
+    const t = setup(asking("Website or app?"));
+    await askAndPlay(t);
+    expect(t.types().filter((x) => x === "listening")).toHaveLength(2);
+    expect(t.turn()).toBe(2);
+    expect(t.busy.at(-1)).toBe(true); // Escape stays claimed, so it can close the microphone
+  });
+
+  test("a reply that is not a question does not open the microphone", async () => {
+    const t = setup(asking("Done."));
+    await askAndPlay(t);
+    expect(t.types().filter((x) => x === "listening")).toHaveLength(1);
+    expect(t.busy.at(-1)).toBe(false);
+  });
+
+  test("it stops by itself once the user has spoken and gone quiet, then answers as usual", async () => {
+    const t = setup(asking("Website or app?"));
+    await askAndPlay(t);
+    t.audio(quiet(4000)); // before they start talking
+    t.audio(speech(8000));
+    t.audio(quiet(FOLLOW_UP_SILENCE_SAMPLES - 1));
+    expect(t.types().at(-1)).toBe("listening"); // not quite long enough
+    t.audio(quiet(1));
+    expect(t.types().at(-1)).toBe("stopped");
+    await t.finish();
+    expect(t.transcribed).toHaveLength(2); // the answer was transcribed like any other turn
+  });
+
+  test("nothing said: the microphone closes quietly and nothing is transcribed", async () => {
+    const t = setup(asking("Website or app?"));
+    await askAndPlay(t);
+    const wait = t.timers.find((x) => x.ms === FOLLOW_UP_WAIT_MS)!;
+    t.audio(quiet(16_000));
+    wait.run();
+    expect(t.types().at(-1)).toBe("cancelled");
+    expect(t.transcribed).toHaveLength(1);
+    expect(t.busy.at(-1)).toBe(false);
+  });
+
+  test("once they have started talking, the wait timer no longer closes it", async () => {
+    const t = setup(asking("Website or app?"));
+    await askAndPlay(t);
+    t.audio(speech(8000));
+    t.timers.find((x) => x.ms === FOLLOW_UP_WAIT_MS)!.run();
+    expect(t.types().at(-1)).toBe("listening");
+  });
+
+  test("Escape during the question: no follow-up", async () => {
+    const t = setup(asking("Website or app?"));
+    await t.session.start();
+    t.audio(speech(8000));
+    t.session.stop();
+    await t.finish();
+    t.session.interrupt();
+    t.timers.at(-1)!.run(); // the reply's timer, even if it still fires
+    await Bun.sleep(0);
+    expect(t.types().filter((x) => x === "listening")).toHaveLength(1);
+  });
+
+  test("a held key's turn never ends by itself on silence", async () => {
+    const t = setup();
+    await t.session.start();
+    t.audio(speech(8000));
+    t.audio(quiet(FOLLOW_UP_SILENCE_SAMPLES * 2));
+    expect(t.types().at(-1)).toBe("listening");
   });
 });

@@ -23,7 +23,7 @@ const electron = Bun.spawn(["bunx", "electron", `--inspect=${MAIN_PORT}`, ".", `
   stderr: "ignore",
   // A shell that exports PLAYFUL_E2E must not switch the voice test hook on here, and the smoke test
   // never talks to Groq: the development key (Bun loads .env.local) is not passed on.
-  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !["PLAYFUL_E2E", "GROQ_API_KEY", "ZHIPU_API_KEY"].includes(key))),
+  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !["PLAYFUL_E2E", "GROQ_API_KEY"].includes(key))),
 });
 const done = (code: number) => {
   electron.kill();
@@ -148,9 +148,9 @@ check("getAppInfo returns the app's identity", info?.name === "Playful AI" && in
 check("screen-reader status reads Connected", (await run("document.querySelector('[role=status]').textContent")) === "Playful AI: Connected");
 const apiKeys = await run<string[]>("Object.keys(window.api).sort()");
 check(
-  "window.api exposes only the sixteen bridge methods",
+  "window.api exposes only the seventeen bridge methods",
   JSON.stringify(apiKeys) ===
-    '["ask","cancelVoice","clearBrainKey","endVoiceAudio","getAppInfo","getBrainStatus","getVoiceStatus","onAutomationEvent","onNotchOpenRequested","onVoiceEvent","requestVoiceAccess","resumeAutomation","sendVoiceAudio","setBrainKey","setNotchMode","stopAutomation"]',
+    '["ask","cancelVoice","clearBrainKey","confirmAutomation","endVoiceAudio","getAppInfo","getBrainStatus","getVoiceStatus","onAutomationEvent","onNotchOpenRequested","onVoiceEvent","requestVoiceAccess","resumeAutomation","sendVoiceAudio","setBrainKey","setNotchMode","stopAutomation"]',
   apiKeys,
 );
 // `registered` is false when another copy (say, a dev run) already holds the shortcut, so only its shape is checked.
@@ -183,9 +183,9 @@ check("a bad voice turn id is rejected", typeof badTurn === "string" && badTurn.
 const badAccess = await run<string>("window.api.requestVoiceAccess('https://example.com').then(() => 'accepted', (e) => String(e.message))");
 check("voice access requests only accept the two fixed actions", typeof badAccess === "string" && badAccess.includes("Invalid IPC input"), badAccess);
 const brain = await run<Record<string, unknown>>("window.api.getBrainStatus()");
-check("brain status says no key, and never carries a key", brain?.configured === false && brain?.source === "none" && JSON.stringify(Object.keys(brain ?? {}).sort()) === '["configured","fallback","model","source"]' && (brain?.fallback as { configured?: boolean })?.configured === false, brain);
+check("brain status says no key, and never carries a key", brain?.configured === false && brain?.source === "none" && JSON.stringify(Object.keys(brain ?? {}).sort()) === '["configured","model","source"]', brain);
 const badKey = await run<string>("window.api.setBrainKey('not-a-key').then(() => 'accepted', (e) => String(e.message))");
-check("only a Groq- or GLM-shaped key can be saved", typeof badKey === "string" && badKey.includes("Invalid IPC input"), badKey);
+check("only a Groq-shaped key can be saved", typeof badKey === "string" && badKey.includes("Invalid IPC input"), badKey);
 const emptyTask = await run<string>("window.api.ask('   ').then(() => 'accepted', (e) => String(e.message))");
 check("an empty typed task is rejected", typeof emptyTask === "string" && emptyTask.includes("Invalid IPC input"), emptyTask);
 check("sending bad audio does not throw in the page", (await run("(window.api.sendVoiceAudio(1, new Float32Array([9])), 'sent')")) === "sent");

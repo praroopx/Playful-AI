@@ -20,13 +20,10 @@ const UNAVAILABLE = {
 } as const;
 
 /** Why the key field refused what was entered (see keyErrorLine). */
-const NOT_A_KEY = "That doesn’t look like a Groq or GLM key.";
+const NOT_A_KEY = "That doesn’t look like a Groq key.";
 
 /** What is sent to Groq: the task box's tooltip once a key is set, and the line while one is entered. */
 export const BRAIN_PRIVACY = "Only the text you say or type goes to Groq.";
-/** Names every provider that can receive text: the GLM backup too, once it has a key. */
-export const brainPrivacy = (brain: BrainStatus | null | undefined): string =>
-  brain?.fallback?.configured ? "Only the text you say or type goes to Groq, or to GLM when Groq is busy." : BRAIN_PRIVACY;
 
 /** About two Voice Caption lines (13px across 352px), kept short so the CSS clamp never cuts the newest words. */
 export const CAPTION_CHARS = 74;
@@ -77,7 +74,7 @@ export interface PanelLineInput {
   reply: "thinking" | AskResult | "not-yet" | null;
   /** Whether answers can be fetched; null until main answers. */
   brain: BrainStatus | null;
-  /** The key field (Groq or GLM) is showing, or main just refused what was entered in it. */
+  /** The key field is showing, or main just refused what was entered in it. */
   keyEntry: "editing" | "invalid" | null;
   /** Why the key was refused (keyErrorLine); shown while keyEntry is "invalid". */
   keyError?: string;
@@ -85,8 +82,8 @@ export interface PanelLineInput {
   task?: { text: string; strong: boolean } | null;
 }
 
-/** What a text button after the line does: open a system prompt or setting, or the key field (Groq or GLM), or forget the saved keys. */
-export type PanelAction = VoiceAccessRequest | "add-key" | "remove-key";
+/** What a text button after the line does: open a system prompt or setting, or forget the saved key. */
+export type PanelAction = VoiceAccessRequest | "remove-key";
 
 export interface PanelLine {
   text: string;
@@ -103,16 +100,11 @@ export interface PanelLine {
  */
 export function panelLine({ voice, status, label, platform, micDenied, reply, brain, keyEntry, keyError, task }: PanelLineInput): PanelLine | null {
   const denied = voice.phase === "unavailable" && voice.reason === "microphone-denied";
-  // Groq rate-limited (main says "Groq’s limit is reached…") and no backup brain: offer the key field for a GLM key.
-  const failed = (text: string): PanelLine => ({
-    text,
-    strong: true,
-    action: /limit is reached/i.test(text) && brain && !brain.fallback.configured ? { label: "Add backup key", request: "add-key" } : null,
-  });
+  const failed = (text: string): PanelLine => ({ text, strong: true, action: null });
   const caption = denied ? null : voiceCaption(voice, LINE_CHARS); // the long refusal sentence would not fit beside its button
   if (caption) return voice.phase === "unavailable" && voice.reason === "brain-error" ? failed(caption) : { text: caption, strong: true, action: null };
   if (keyEntry === "invalid") return { text: keyError ?? NOT_A_KEY, strong: true, action: null };
-  if (keyEntry) return { text: brainPrivacy(brain), strong: false, action: null };
+  if (keyEntry) return { text: BRAIN_PRIVACY, strong: false, action: null };
   if (task) return { text: task.text, strong: task.strong, action: null };
   if (reply === "thinking") return { text: "Thinking…", strong: false, action: null };
   if (reply === "not-yet") return { text: NOT_YET_REPLY, strong: true, action: null };
@@ -128,12 +120,12 @@ export function panelLine({ voice, status, label, platform, micDenied, reply, br
     };
   }
   // A development key (GROQ_API_KEY) is not the panel's to remove, so it leaves nothing to say.
-  if (brain?.source === "keychain") return { text: brainPrivacy(brain), strong: false, action: { label: "Remove key", request: "remove-key" } };
+  if (brain?.source === "keychain") return { text: BRAIN_PRIVACY, strong: false, action: { label: "Remove key", request: "remove-key" } };
   if (status && label && (!status.registered || status.models === "missing")) return { text: voiceHint(status, label), strong: false, action: null };
   return null;
 }
 
-/** Why a key was not saved: the main process refuses keys that are neither Groq- nor GLM-shaped, and refuses to store any key without OS encryption. */
+/** Why a key was not saved: the main process refuses keys that are not Groq-shaped, and refuses to store any key without OS encryption. */
 export function keyErrorLine(error: unknown): string {
   return String((error as Error)?.message ?? error).includes("store the key safely")
     ? "This computer can’t store the key safely."

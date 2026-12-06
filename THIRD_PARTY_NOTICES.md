@@ -23,11 +23,6 @@ Playful AI runs speech models and native libraries made by others. This file cre
 - When a Groq key is set, the text of what you say or type, plus the last few messages of the conversation, is sent to GroqCloud (`https://api.groq.com`) under Groq's own terms of service and privacy policy. Audio is never sent.
 - The model is `openai/gpt-oss-120b` by OpenAI, released under the Apache License 2.0 and hosted by Groq.
 
-### Zhipu Z.ai (backup answers, optional)
-
-- Only when both a Groq key and a GLM key are set, and Groq fails before it starts answering (rate limit, server error, timeout), the same text goes to Z.ai (`https://api.z.ai`, Zhipu's international API) under Z.ai's terms. Its API data-processing terms say content is not stored and is processed in Singapore; they do not say whether it is used for training.
-- The model is `glm-4.7-flash`, listed as free on docs.z.ai (checked 2026-12-05).
-
 ## Native libraries (npm packages)
 
 | Package | Licence | What it does here |

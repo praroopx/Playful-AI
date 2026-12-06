@@ -28,6 +28,7 @@ const api: DesktopApi = {
   // The page can only answer with an id: main checks it and alone decides to resume (and clear the host's latch).
   resumeAutomation: (request) => ipcRenderer.invoke(IPC_CHANNELS.automationResume, request),
   stopAutomation: (request) => ipcRenderer.invoke(IPC_CHANNELS.automationStop, request),
+  confirmAutomation: (request) => ipcRenderer.invoke(IPC_CHANNELS.automationConfirm, request),
 };
 
 contextBridge.exposeInMainWorld("api", api);

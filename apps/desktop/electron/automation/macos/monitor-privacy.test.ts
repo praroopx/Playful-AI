@@ -25,10 +25,28 @@ describe("reze-host never reads keys, text or pointer positions", () => {
       "UCKeyTranslate",
       "mouseLocation",
       "kAXTitleChangedNotification",
-      "kAXSelectedText",
+      "kAXSelectedTextAttribute", // reading what is selected; setting a selection range to replace text is allowed
     ]) {
       expect([forbidden, code.includes(forbidden)]).toEqual([forbidden, false]);
     }
+  });
+
+  // Typing like a keyboard (user, 2026-12-06: "drop a prompt in the Claude chat") POSTS keys; it never reads them.
+  test("keys are posted only by ax.type and the drawing clipboard keys, to the target app's process, from a private source", () => {
+    const code = allHost();
+    expect(code.match(/postToPid\(/g)?.length).toBe(3); // AX.type's key helper and text chunks, and Drawing's key helper
+    expect(code).not.toMatch(/\.post\(tap:/); // never into the system-wide stream, where any app would get them
+    expect(code).toContain("CGEventSource(stateID: .privateState)");
+    expect(swift("Monitor.swift")).not.toContain("CGEvent(");
+  });
+
+  test("drawings: keys only into an Excalidraw window, and a password manager's clipboard is never saved or restored", () => {
+    const d = swift("Drawing.swift");
+    expect(d).toContain('range(of: "excalidraw", options: .caseInsensitive)');
+    expect(d.indexOf("NOT_EXCALIDRAW")).toBeLessThan(d.indexOf("return { code, flags in")); // checked before any key
+    expect(d).toContain("org.nspasteboard.ConcealedType");
+    expect(d).toContain("item.setData(Data(), forType: transient)");
+    expect(d.indexOf("let saved = try save()")).toBeLessThan(d.indexOf("let key = try target(")); // refused before acting
   });
 
   test("the monitor reads exactly one attribute (is the target app in front?) and never a value, title or text", () => {

@@ -38,6 +38,7 @@ export function automationReducer(view: AutomationView, action: AutomationAction
         const { id, reason, done, left, question } = e;
         return { kind: "paused", task: { id, reason, done, left, ...(question === undefined ? {} : { question }), until }, sending: false };
       }
+      if (e.type === "confirm" || e.type === "confirm-closed") return view; // confirmations have their own state (R5)
       if (heldId(view) !== e.id) return view;
       return e.type === "resumed" ? { kind: "running", id: e.id } : { kind: "said", text: e.say };
     }

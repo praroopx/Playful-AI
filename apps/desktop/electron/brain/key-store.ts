@@ -1,65 +1,63 @@
-import { BRAIN_MODEL, BrainKeySchema, FALLBACK_MODEL, keyProvider, type BrainProvider, type BrainStatus } from "@desktop-agent/shared";
+import { BRAIN_MODEL, BrainKeySchema, type BrainStatus } from "@desktop-agent/shared";
 
 /**
- * Where the brains' keys live: Groq (primary) and Zhipu GLM (backup), one file each. Saved keys are encrypted
- * with the OS keychain (Electron safeStorage) and never written as plain text; without OS encryption a key is
- * refused. In development, GROQ_API_KEY and ZHIPU_API_KEY (from .env.local) are used when nothing is saved.
- * No `electron` import, so this is unit-tested; main.ts wires it.
+ * Where the Groq key lives: one file, encrypted with the OS keychain (Electron safeStorage), never written as plain
+ * text; without OS encryption a key is refused. In development, GROQ_API_KEY (from .env.local) is used when nothing
+ * is saved. No `electron` import, so this is unit-tested; main.ts wires it.
  */
 export type KeyStoreDeps = {
-  files: Record<BrainProvider, string>;
+  file: string;
+  /** Key files of providers that were removed (the GLM backup, 2026-12-06): deleted at start. */
+  retired?: string[];
   env: Record<string, string | undefined>;
-  /** False in a packaged app: the environment keys are a development convenience only. */
+  /** False in a packaged app: the environment key is a development convenience only. */
   allowEnv: boolean;
   crypto: { available(): boolean; encrypt(text: string): Uint8Array; decrypt(bytes: Uint8Array): string };
   fs: { read(path: string): Uint8Array | null; write(path: string, bytes: Uint8Array): void; remove(path: string): void };
 };
 
-const ENV_NAMES: Record<BrainProvider, string> = { groq: "GROQ_API_KEY", zhipu: "ZHIPU_API_KEY" };
-
-/** A valid key that belongs to `provider`, or null. */
-const ownKey = (value: string, provider: BrainProvider): string | null => {
+const valid = (value: string): string | null => {
   const key = BrainKeySchema.safeParse(value);
-  return key.success && keyProvider(key.data) === provider ? key.data : null;
+  return key.success ? key.data : null;
 };
 
 export function createKeyStore(deps: KeyStoreDeps) {
-  const saved = (provider: BrainProvider): string | null => {
-    const bytes = deps.fs.read(deps.files[provider]);
+  for (const file of deps.retired ?? []) {
+    try {
+      deps.fs.remove(file);
+    } catch {
+      // not there: nothing to delete
+    }
+  }
+  const saved = (): string | null => {
+    const bytes = deps.fs.read(deps.file);
     if (!bytes) return null;
     try {
-      return ownKey(deps.crypto.decrypt(bytes), provider);
+      return valid(deps.crypto.decrypt(bytes));
     } catch {
       return null; // unreadable (say, another machine's keychain): treat as no key
     }
   };
-  const fromEnv = (provider: BrainProvider): string | null => (deps.allowEnv ? ownKey(deps.env[ENV_NAMES[provider]] ?? "", provider) : null);
-  const source = (provider: BrainProvider) => (saved(provider) ? "keychain" : fromEnv(provider) ? "env" : "none");
+  const fromEnv = (): string | null => (deps.allowEnv ? valid(deps.env.GROQ_API_KEY ?? "") : null);
 
   const status = (): BrainStatus => {
-    const groq = source("groq");
-    const zhipu = source("zhipu");
-    return {
-      configured: groq !== "none",
-      source: groq,
-      model: BRAIN_MODEL,
-      fallback: { configured: zhipu !== "none", source: zhipu, model: FALLBACK_MODEL },
-    };
+    const source = saved() ? "keychain" : fromEnv() ? "env" : "none";
+    return { configured: source !== "none", source, model: BRAIN_MODEL };
   };
 
   return {
-    /** The key for `provider`: a saved one wins over the development variable. Never send it to the renderer. */
-    key: (provider: BrainProvider): string | null => saved(provider) ?? fromEnv(provider),
+    /** The Groq key: a saved one wins over the development variable. Never send it to the renderer. */
+    key: (): string | null => saved() ?? fromEnv(),
     status,
-    /** `key` must already have passed BrainKeySchema (IPC does that); it is filed by its shape. */
+    /** `key` must already have passed BrainKeySchema (IPC does that). */
     save(key: string): BrainStatus {
       if (!deps.crypto.available()) throw new Error("This computer can’t store the key safely, so it was not saved.");
-      deps.fs.write(deps.files[keyProvider(key)], deps.crypto.encrypt(key));
+      deps.fs.write(deps.file, deps.crypto.encrypt(key));
       return status();
     },
-    /** Removes every key saved in the panel. */
+    /** Removes the key saved in the panel. */
     clear(): BrainStatus {
-      for (const file of Object.values(deps.files)) deps.fs.remove(file);
+      deps.fs.remove(deps.file);
       return status();
     },
   };

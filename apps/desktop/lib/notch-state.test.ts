@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { CLOSED, notchReducer, type NotchState } from "./notch-state";
 
-const hoverOpen: NotchState = { open: true, pinned: false, hoverBlocked: false };
-const pinnedOpen: NotchState = { open: true, pinned: true, hoverBlocked: false };
-const closedByUser: NotchState = { open: false, pinned: false, hoverBlocked: true };
+const hoverOpen: NotchState = { open: true, pinned: false, hoverBlocked: false, confirming: false };
+const pinnedOpen: NotchState = { open: true, pinned: true, hoverBlocked: false, confirming: false };
+const closedByUser: NotchState = { open: false, pinned: false, hoverBlocked: true, confirming: false };
+const confirming: NotchState = { open: true, pinned: true, hoverBlocked: false, confirming: true };
 
 describe("notchReducer", () => {
   test("resting the pointer on the pill opens it without pinning", () => {
@@ -57,5 +58,29 @@ describe("notchReducer", () => {
 
   test("the Dock still opens a panel the user just closed", () => {
     expect(notchReducer(closedByUser, { type: "openRequested" })).toEqual(pinnedOpen);
+  });
+
+  // R5: a confirmation opens the panel and holds it until it is over; Escape answers the card, never closes the panel.
+  test("a confirmation opens and pins the panel, from closed, hover-blocked or paused", () => {
+    expect(notchReducer(CLOSED, { type: "confirmOpened" })).toEqual(confirming);
+    expect(notchReducer(closedByUser, { type: "confirmOpened" })).toEqual(confirming);
+    expect(notchReducer(hoverOpen, { type: "confirmOpened" })).toEqual(confirming);
+  });
+
+  test("while confirming, leaving, blur, Escape and the close control change nothing", () => {
+    for (const event of [{ type: "leaveIntent" }, { type: "inputBlurred" }, { type: "escape", taskPaused: false }, { type: "escape", taskPaused: true }, { type: "closeRequested" }, { type: "hoverIntent" }, { type: "openRequested" }] as const) {
+      expect(notchReducer(confirming, event)).toEqual(confirming);
+    }
+  });
+
+  test("when the confirmation closes the panel stays open, unpinned, so leaving closes it as usual", () => {
+    const after = notchReducer(confirming, { type: "confirmClosed" });
+    expect(after).toEqual(hoverOpen);
+    expect(notchReducer(after, { type: "leaveIntent" })).toEqual(CLOSED);
+  });
+
+  test("confirmClosed without a confirmation does nothing", () => {
+    expect(notchReducer(pinnedOpen, { type: "confirmClosed" })).toBe(pinnedOpen);
+    expect(notchReducer(CLOSED, { type: "confirmClosed" })).toBe(CLOSED);
   });
 });

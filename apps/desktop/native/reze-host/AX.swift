@@ -11,7 +11,8 @@ func AXIsTrusted() -> Bool {
 }
 
 private let ATTRS = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute,
-                     kAXEnabledAttribute, kAXFocusedAttribute, kAXIdentifierAttribute, kAXChildrenAttribute] as CFArray
+                     kAXEnabledAttribute, kAXFocusedAttribute, kAXIdentifierAttribute, kAXChildrenAttribute,
+                     kAXPlaceholderValueAttribute] as CFArray
 /// Values of these roles are never read or written (passwords). macOS hides most of them anyway.
 private let SECURE_ROLES: Set<String> = ["AXSecureTextField"]
 private let SECURE_SUBROLES: Set<String> = ["AXSecureTextField"]
@@ -55,12 +56,14 @@ private func axValue(_ v: AnyObject?) -> AnyObject? {
 private func info(_ el: AXUIElement) -> Info? {
   var raw: CFArray?
   guard AXUIElementCopyMultipleAttributeValues(el, ATTRS, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
-        let v = raw as? [AnyObject], v.count == 9 else { return nil }
+        let v = raw as? [AnyObject], v.count == 10 else { return nil }
   var i = Info()
   i.role = axValue(v[0]) as? String
   i.subrole = axValue(v[1]) as? String
   let title = axValue(v[2]) as? String, desc = axValue(v[3]) as? String
-  i.name = (title?.isEmpty == false ? title : nil) ?? (desc?.isEmpty == false ? desc : nil)
+  // A chat box often has no title, only placeholder text ("Reply to Claude…"): that is the name a person sees.
+  let placeholder = axValue(v[9]) as? String
+  i.name = (title?.isEmpty == false ? title : nil) ?? (desc?.isEmpty == false ? desc : nil) ?? (placeholder?.isEmpty == false ? placeholder : nil)
   if !i.secure {
     let value = axValue(v[4])
     if let s = value as? String { i.value = String(s.prefix(200)) } else if let n = value as? NSNumber { i.value = n.stringValue }
@@ -96,6 +99,13 @@ private let INTERACTIVE_ROLES: Set<String> = ["AXTextField", "AXTextArea", "AXSe
 enum AX {
   /// Chromium and Electron apps build their AX tree only when asked; set once per pid (harmless elsewhere).
   private static var enhanced: Set<pid_t> = []
+  /** When each app's accessibility was switched on: Chromium builds its tree a moment later. */
+  private static var enhancedAt: [pid_t: UInt64] = [:]
+  /** Within this long of switching it on, an empty search waits and looks again (first live run: flaky first find). */
+  private static func justEnhanced(_ pid: pid_t) -> Bool {
+    guard let at = enhancedAt[pid] else { return false }
+    return DispatchTime.now().uptimeNanoseconds - at < 2_000_000_000
+  }
 
   private static func requireTrust() throws {
     guard AXIsTrusted() else { throw HostError("ACCESSIBILITY_DENIED", "I need the Accessibility permission to read and use apps.", retry: "safe") }
@@ -106,8 +116,15 @@ enum AX {
     guard let app = ref.running() else { throw HostError("APP_NOT_RUNNING", "\(ref.label) isn’t open.", retry: "safe") }
     let appEl = AXUIElementCreateApplication(app.processIdentifier)
     if !enhanced.contains(app.processIdentifier) {
-      AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+      // Switching a Chromium/Electron app's accessibility on makes it rebuild its tree and move focus: that is Reze's
+      // own doing, not the person taking over (first live run, 2026-12-06: the task paused itself). Own for 1.5 s, but
+      // only for apps that take the switch: native apps refuse it and stay fully watched.
+      Monitor.shared.beginOwn()
+      let switched = AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
       enhanced.insert(app.processIdentifier)
+      if switched { enhancedAt[app.processIdentifier] = DispatchTime.now().uptimeNanoseconds }
+      Monitor.shared.endOwn(graceMs: switched ? 1500 : 0)
+      if switched { Thread.sleep(forTimeInterval: 0.15) } // let it build the tree before the first lookup
     }
     let scope = try params.string("scope", max: 16, required: false) ?? "window"
     func attr(_ name: String) -> AXUIElement? {
@@ -169,16 +186,24 @@ enum AX {
     let maxResults = try params.int("maxResults", min: 1, max: 50, default: 10)
     let (start, app) = try root(params) // after the inputs are checked (see read)
     if role == nil && name == nil { throw HostError.invalid("find needs role or name") }
-    let gen = Elements.newGeneration()
+    var gen = 0
     var hits: [[String: Any]] = []
-    let (visited, truncated) = try walk(start, maxDepth: 40, maxNodes: 20_000, job: job) { el, i, depth in
-      if let role, i.role != role { return true }
-      if let name {
-        let have = (i.name ?? "").lowercased()
-        if exact ? have != name : !have.contains(name) { return true }
+    var visited = 0, truncated = false
+    for attempt in 0..<6 {
+      gen = Elements.newGeneration()
+      hits = []
+      (visited, truncated) = try walk(start, maxDepth: 40, maxNodes: 20_000, job: job) { el, i, depth in
+        if let role, i.role != role { return true }
+        if let name {
+          let have = (i.name ?? "").lowercased()
+          if exact ? have != name : !have.contains(name) { return true }
+        }
+        hits.append(node(el, i, depth: depth, gen: gen, acts: actions(el)))
+        return hits.count < maxResults
       }
-      hits.append(node(el, i, depth: depth, gen: gen, acts: actions(el)))
-      return hits.count < maxResults
+      if !hits.isEmpty || attempt == 5 || !justEnhanced(app.processIdentifier) { break }
+      try job.check()
+      Thread.sleep(forTimeInterval: 0.25) // the app is still building its tree
     }
     return ["app": appInfo(app), "matches": hits, "visited": visited, "truncated": truncated]
   }
@@ -215,6 +240,111 @@ enum AX {
     var back: CFTypeRef?
     AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &back)
     return ["verified": (back as? String) == value]
+  }
+
+  /**
+   * Types like a keyboard, for fields whose value can't be set (web chat boxes, contenteditable). Keystrokes go to the
+   * element's own app process only (never to whatever is in front), from a PRIVATE event source, so they are not the
+   * system's HID input: Cooperative Control's input counters don't mistake Reze's typing for the person's. With
+   * `replace` (the default) it selects all first, so the text replaces what was there. Return is pressed only when
+   * `submit` is set AND the field reads back exactly the typed text: an unchecked text is never sent.
+   */
+  static func type(_ params: Params, job: Job) throws -> [String: Any] {
+    try requireTrust()
+    let elementId = try params.string("element", max: 32)!
+    let text = try params.string("text", max: 20_000, required: false) ?? ""
+    let submit = try params.bool("submit", default: false)
+    let replace = try params.bool("replace", default: true)
+    if text.contains(where: { $0.isNewline }) { throw HostError.invalid("no line breaks") } // a newline would send early
+    let (el, i) = try live(elementId)
+    if i.secure { throw HostError("DENIED", "I never type into password fields.", retry: "safe") }
+    var pid: pid_t = 0
+    guard AXUIElementGetPid(el, &pid) == .success, pid > 0 else { throw HostError("STALE_ELEMENT", "That element is gone. Read again.", retry: "safe") }
+    // Keys reach an app's focused field only while it is the active app: bring it forward (Reze's own change).
+    let appEl = AXUIElementCreateApplication(pid)
+    var front: CFTypeRef?
+    if AXUIElementCopyAttributeValue(appEl, kAXFrontmostAttribute as CFString, &front) != .success || (front as? Bool) != true {
+      AXUIElementSetAttributeValue(appEl, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+      for _ in 0..<25 {
+        Thread.sleep(forTimeInterval: 0.02)
+        if AXUIElementCopyAttributeValue(appEl, kAXFrontmostAttribute as CFString, &front) == .success, (front as? Bool) == true { break }
+      }
+    }
+    try job.check()
+    AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    Thread.sleep(forTimeInterval: 0.05)
+    // Keys go to whatever has focus: make sure that is the target (or inside it, as in a web text box), and never a
+    // password field (final review). Otherwise nothing is typed.
+    var focusedRef: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success, let focusedRef, CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
+      throw HostError("NOT_FOCUSED", "I couldn’t put the cursor in that field.", retry: "safe")
+    }
+    let focused = focusedRef as! AXUIElement
+    if let fi = info(focused), fi.secure { throw HostError("DENIED", "The cursor is in a password field, so I didn’t type.", retry: "safe") }
+    var node: AXUIElement? = focused
+    var inside = false
+    for _ in 0..<12 {
+      guard let current = node else { break }
+      if CFEqual(current, el) { inside = true; break }
+      var parent: CFTypeRef?
+      node = AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent) == .success ? (parent as! AXUIElement?) : nil
+    }
+    if !inside { throw HostError("NOT_FOCUSED", "The cursor didn’t land in that field, so I didn’t type.", retry: "safe") }
+    guard let source = CGEventSource(stateID: .privateState) else { throw HostError("ACTION_FAILED", "I couldn’t make keyboard events.") }
+    func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+      for down in [true, false] {
+        guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
+        e.flags = flags
+        e.postToPid(pid)
+      }
+    }
+    if replace {
+      // Replace what is there, as type_text promises: clear the field through Accessibility (Chromium accepts that;
+      // a posted ⌘A or a set selection made it drop the keystrokes, first live run), else select it all.
+      var current: CFTypeRef?
+      AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &current)
+      let existing = (current as? String) ?? ""
+      if !existing.isEmpty {
+        var settable = DarwinBoolean(false)
+        if AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue {
+          AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, "" as CFString)
+        } else {
+          var range = CFRange(location: 0, length: existing.utf16.count)
+          if let all = AXValueCreate(.cfRange, &range) { AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, all) }
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+      }
+    }
+    var units = Array(text.utf16)[...]
+    while !units.isEmpty {
+      try job.check()
+      var n = min(16, units.count)
+      if n < units.count, UTF16.isLeadSurrogate(units[units.startIndex + n - 1]) { n -= 1 } // never split a character
+      let chunk = Array(units.prefix(n))
+      units = units.dropFirst(n)
+      for down in [true, false] {
+        guard let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+        e.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+        e.postToPid(pid)
+      }
+      Thread.sleep(forTimeInterval: 0.004)
+    }
+    // Read it back: a web field reports what is in it as its value.
+    var verified = false
+    for _ in 0..<15 {
+      Thread.sleep(forTimeInterval: 0.03)
+      var back: CFTypeRef?
+      AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &back)
+      let got = (back as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+      if got == text.trimmingCharacters(in: .whitespacesAndNewlines) { verified = true; break }
+    }
+    var submitted = false
+    if submit && verified {
+      try job.check()
+      key(36) // Return
+      submitted = true
+    }
+    return ["verified": verified, "submitted": submitted]
   }
 
   static func raise(_ params: Params, job: Job) throws -> [String: Any] {

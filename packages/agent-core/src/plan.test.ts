@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { z } from "@desktop-agent/shared/zod";
 import { CATALOG } from "./actions";
 import type { Resolved } from "./catalog";
 import { type Replan, runPlan, validatePlan } from "./plan";
+import { SKILLBOOK } from "./skills";
 import type { ExecResult, Executor } from "./step";
 
 const signal = () => new AbortController().signal;
@@ -70,7 +72,7 @@ describe("runPlan", () => {
     const { ex, log } = executor();
     const result = await runPlan({ ...base(ex), plan: { steps: [step("open_app", { app: "A" }), step("run_shell", {})] } });
     expect(log).toEqual([]);
-    expect(result).toMatchObject({ stopped: "failed", say: "I stopped: I couldn’t work out a safe way to do that." });
+    expect(result).toMatchObject({ stopped: "failed", say: "Sorry, I couldn’t work out a safe way to do that." });
   });
 
   test("each targeted step resolves the real control right before acting, and the confirmation names that control", async () => {
@@ -115,7 +117,7 @@ describe("runPlan", () => {
     const { ex, log } = executor();
     const result = await runPlan({ ...base(ex), plan: { steps: [step("open_app", { app: "1password" })] } });
     expect(log).toEqual([]);
-    expect(result).toMatchObject({ stopped: "denied", say: "I stopped: 1Password is on the Never read list." });
+    expect(result).toMatchObject({ stopped: "denied", say: "Sorry, I can’t do that: 1Password is on the Never read list." });
   });
 
   test("an ambiguous or missing control stops the plan; the re-plan hears what ran and a few nearby control names, never a snapshot", async () => {
@@ -139,14 +141,54 @@ describe("runPlan", () => {
     const { ex, log } = executor([], { set_volume: [{ ok: true, detail: "The volume reads 12%.", verified: false }] });
     const result = await runPlan({ ...base(ex), plan: { steps: [step("set_volume", { level: 40 }), step("open_app", { app: "A" })] } });
     expect(log).toEqual(["execute set_volume"]);
-    expect(result).toMatchObject({ stopped: "failed", say: "I stopped: I couldn’t confirm it worked: The volume reads 12%." });
+    expect(result).toMatchObject({ stopped: "failed", say: "Sorry, I couldn’t confirm it worked: The volume reads 12%." });
   });
 
   test("an unexpected state after a step (the wrong app in front) stops the plan", async () => {
     const { ex, log } = executor([], {}, "Brave Browser");
     const result = await runPlan({ ...base(ex), plan: { steps: [step("open_app", { app: "Spotify" }, { frontmostApp: "Spotify" }), step("play_pause", { app: "Spotify" })] } });
     expect(log).toEqual(["execute open_app"]);
-    expect(result).toMatchObject({ stopped: "failed", say: "I stopped: Spotify didn’t come to the front." });
+    expect(result).toMatchObject({ stopped: "failed", say: "Sorry, Spotify didn’t come to the front." });
+  });
+
+  // First real run (2026-12-06): macOS names WhatsApp "\u200EWhatsApp" (an invisible left-to-right mark first), so
+  // "WhatsApp is in front" failed although it was, and the plan re-planned twice before giving up.
+  test("the app in front is matched like the Never-read list: invisible characters, case and .app do not count", async () => {
+    for (const front of ["\u200EWhatsApp", "whatsapp", "WhatsApp.app"]) {
+      const { ex } = executor([], {}, front);
+      const result = await runPlan({ ...base(ex), plan: { steps: [step("open_app", { app: "WhatsApp" }, { frontmostApp: "WhatsApp" })] } });
+      expect([front, result.stopped]).toEqual([front, "finished"]);
+    }
+  });
+
+  // Live (2026-12-06): "open Brave" → "Brave isn't installed": the app is "Brave Browser". Spoken app names are
+  // matched to the real app before step 1; Never-read is checked on the real name, so a nickname can't dodge it.
+  test("a spoken app name becomes the real app's name before anything runs (args and expectations)", async () => {
+    const { ex, log } = executor([], {}, "Brave Browser");
+    const opened: unknown[] = [];
+    ex.appName = async (name) => (name === "Brave" ? "Brave Browser" : null);
+    const exec = ex.execute.bind(ex);
+    ex.execute = async (name, args, signal, target) => (opened.push(args), exec(name, args, signal, target));
+    const result = await runPlan({ ...base(ex), plan: { steps: [step("open_app", { app: "Brave" }, { frontmostApp: "Brave" })] } });
+    expect(result.stopped).toBe("finished");
+    expect(opened).toEqual([{ app: "Brave Browser" }]);
+    expect(log).toEqual(["execute open_app"]);
+  });
+
+  test("a listed name is refused even if it would map to another app", async () => {
+    const { ex, log } = executor();
+    ex.appName = async () => "Notes";
+    const result = await runPlan({ ...base(ex), neverRead: ["Vault"], plan: { steps: [step("open_app", { app: "Vault" })] } });
+    expect(result.stopped).toBe("denied");
+    expect(log).toEqual([]);
+  });
+
+  test("a nickname for a Never-read app is still refused (checked on the real name)", async () => {
+    const { ex, log } = executor();
+    ex.appName = async (name) => (name === "vault" ? "Secret Vault" : null);
+    const result = await runPlan({ ...base(ex), neverRead: ["Secret Vault"], plan: { steps: [step("open_app", { app: "vault" })] } });
+    expect(result.stopped).toBe("denied");
+    expect(log).toEqual([]);
   });
 
   test("at most two re-plans, then it stops and says why", async () => {
@@ -159,7 +201,7 @@ describe("runPlan", () => {
       replan: async () => (calls++, { steps: [step("open_app", { app: "Spotify" })] }),
     });
     expect(calls).toBe(2);
-    expect(result).toMatchObject({ stopped: "failed", replans: 2, say: "I stopped: Spotify isn’t installed." });
+    expect(result).toMatchObject({ stopped: "failed", replans: 2, say: "Sorry, Spotify isn’t installed." });
   });
 
   test("Escape during a confirmation or between steps stops at once, nothing more runs", async () => {
@@ -195,6 +237,50 @@ describe("runPlan", () => {
     expect(result.stopped).toBe("finished");
   });
 
+  // R3 live (2026-12-06): gpt-oss sent {skill: "new_note", params: {title, body}} for "make a note"; Groq rejected the call
+  // against the tool schema and the task failed or cost extra calls. An action name in `skill` is read as that one step.
+  // First real run (2026-12-06): "set the volume to 100" ran twice. The same app-level step twice in a row is one
+  // step; a click may repeat on purpose ("Next" twice), so targeted steps are kept.
+  test("the same app-level step twice in a row runs once; repeated clicks are kept", () => {
+    const v = { action: "set_volume", args: { level: 100 } };
+    expect(validatePlan({ steps: [v, v] }, CATALOG)).toEqual({ ok: true, steps: [v] });
+    expect(validatePlan({ steps: [v, { action: "set_volume", args: { level: 30 } }] }, CATALOG).ok && validatePlan({ steps: [v, { action: "set_volume", args: { level: 30 } }] }, CATALOG)).toMatchObject({ steps: [{}, {}] });
+    const next = { action: "click", args: { app: "Safari", target: { name: "Next" } } };
+    expect(validatePlan({ steps: [next, next] }, CATALOG)).toMatchObject({ ok: true, steps: [next, next] });
+  });
+
+  // R3 live: gpt-oss fills unused fields with empty values: {skill: "", params: {}, steps} is a plain plan.
+  test("an empty skill and empty params beside steps mean no skill", () => {
+    const steps = [{ action: "set_volume", args: { level: 30 } }];
+    expect(validatePlan({ skill: "", params: {}, steps }, CATALOG)).toEqual({ ok: true, steps });
+    expect(validatePlan({ skill: "  ", steps }, CATALOG)).toEqual({ ok: true, steps });
+    expect(validatePlan({ skill: null, params: {}, steps }, CATALOG)).toEqual({ ok: true, steps }); // gpt-oss-20b, Phase A
+    expect(validatePlan({ skill: "", params: { level: 30 }, steps }, CATALOG).ok).toBe(false); // real params without a skill
+  });
+
+  // R3 live: gpt-oss sends an empty expectation ("expect": {}); it was refused as malformed and cost a re-plan.
+  test("an empty expectation is no expectation", () => {
+    expect(validatePlan({ steps: [{ action: "set_volume", args: { level: 30 }, expect: {} }] }, CATALOG)).toEqual({ ok: true, steps: [{ action: "set_volume", args: { level: 30 } }] });
+    expect(validatePlan({ steps: [{ action: "set_volume", args: { level: 30 }, expect: { frontmostApp: "" } }] }, CATALOG).ok).toBe(false);
+  });
+
+  test("an action name sent as a skill becomes that one step, checked like any step", () => {
+    expect(validatePlan({ skill: "set_volume", params: { level: 30 } }, CATALOG)).toEqual({ ok: true, steps: [{ action: "set_volume", args: { level: 30 } }] });
+    expect(validatePlan({ skill: "set_volume", params: { level: 300 } }, CATALOG).ok).toBe(false); // args still validated
+    expect(validatePlan({ skill: "read_app", params: { app: "Mail" } }, CATALOG).ok).toBe(false); // reads stay out of plans
+    expect(validatePlan({ skill: "no_such_thing", params: {} }, CATALOG)).toEqual({ ok: false, problem: "There is no skill called no_such_thing." });
+    expect(validatePlan({ skill: "set_volume", params: { level: 30 }, steps: [{ action: "set_volume", args: { level: 40 } }] }, CATALOG).ok).toBe(false);
+  });
+
+  // Phase A review: a saved routine is found however the model writes its name ("Quiet Time", "quiet_time").
+  test("skill names match without regard to case, spaces or underscores", () => {
+    const saved = { id: "quiet time", description: "saved", params: z.strictObject({}), steps: () => [{ action: "set_volume", args: { level: 10 } }], examples: [{}] };
+    for (const skill of ["quiet time", "Quiet Time", "quiet_time", " QUIET  time "]) {
+      expect([skill, validatePlan({ skill, params: {} }, CATALOG, [...SKILLBOOK, saved as never]).ok]).toEqual([skill, true]);
+    }
+    expect(validatePlan({ skill: "Play Music", params: { app: "Spotify" } }, CATALOG).ok).toBe(true);
+  });
+
   test("a bad skill reference runs nothing", async () => {
     const { ex, log } = executor();
     expect((await runPlan({ ...base(ex), plan: { skill: "play_music", params: { app: "Terminal" } } })).stopped).toBe("failed");
@@ -226,14 +312,14 @@ describe("runPlan", () => {
       expect(checked).toEqual(["Spotify"]);
       expect(log).toEqual([]);
       expect(replanned).toBe(false);
-      expect(result).toMatchObject({ stopped: "failed", say: "I stopped: Spotify isn’t installed." });
+      expect(result).toMatchObject({ stopped: "failed", say: "Sorry, Spotify isn’t installed." });
     });
 
     test("a skill not available on this platform is refused before anything runs", async () => {
       const { ex, log } = withCheck(["Spotify"], "win32");
       const result = await runPlan({ ...base(ex), plan: { steps: [step("open_app", { app: "Spotify" }), step("new_note", { title: "x" })] } });
       expect(log).toEqual([]); // not even the first step: the whole plan is checked first
-      expect(result).toMatchObject({ stopped: "failed", say: "I stopped: That isn’t available on this computer yet." });
+      expect(result).toMatchObject({ stopped: "failed", say: "Sorry, that isn’t available on this computer yet." });
     });
 
     test("with its prerequisites met, a skill runs normally", async () => {
@@ -288,12 +374,26 @@ describe("runPlan", () => {
 
     test("Never-read cannot be dodged with another spelling: .app, a path, decomposed Unicode, invisible characters", async () => {
       const neverRead = ["1Password", "Café"];
-      for (const app of ["1Password.app", "/Applications/1Password.app", " 1PASSWORD ", "1Pass\u200Bword", "Cafe\u0301"]) {
+      // R5 review: a versioned or suffixed name ("1Password 7", "Café-Pro") is the same app.
+      for (const app of ["1Password.app", "/Applications/1Password.app", " 1PASSWORD ", "1Pass\u200Bword", "Cafe\u0301", "1Password 7", "1Password 7.app", "1Password-Beta"]) {
         const { ex, log } = executor();
         const result = await runPlan({ ...base(ex), neverRead, plan: { steps: [step("open_app", { app })] } });
-        expect([app, result.stopped]).toEqual([app, "denied"]);
+        // An invisible character is now refused as invalid before anything runs (final review): never run, either way.
+        expect([app, result.stopped]).toEqual([app, /[\u200B]/.test(app) ? "failed" : "denied"]);
         expect(log).toEqual([]);
       }
+    });
+
+    test("a name that only starts with the same letters is a different app", async () => {
+      const { ex } = executor();
+      expect((await runPlan({ ...base(ex), neverRead: ["Notes"], plan: { steps: [step("open_app", { app: "Notesnook" })] } })).stopped).toBe("finished");
+    });
+
+    test("typed text the user cannot see (control or invisible characters) is refused, so the card shows exactly what is typed", () => {
+      for (const text of ["hello\u200Bworld", "a\u0007b", "x\u202Ey"]) {
+        expect(validatePlan({ steps: [step("type_text", { app: "Notes", target: { name: "Body" }, text })] }, CATALOG).ok).toBe(false);
+      }
+      expect(validatePlan({ steps: [step("type_text", { app: "Notes", target: { name: "Body" }, text: "tab\there" })] }, CATALOG).ok).toBe(true);
     });
 
     test("a Never-read app anywhere in the plan stops it before the first step, and is never even checked for", async () => {
@@ -318,7 +418,7 @@ describe("runPlan", () => {
       const fail: ExecResult = { ok: false, code: "X", message: "Spotify isn’t responding.", retry: "unsafe" };
       const { ex } = executor([], { open_app: [fail] });
       const result = await runPlan({ ...base(ex), plan: { steps: [step("open_app", { app: "Spotify" })] }, replan: async () => null });
-      expect(result).toMatchObject({ stopped: "failed", replans: 1, say: "I stopped: Spotify isn’t responding." });
+      expect(result).toMatchObject({ stopped: "failed", replans: 1, say: "Sorry, Spotify isn’t responding." });
     });
 
     test("Escape while a re-plan is being made stops at once; nothing more runs", async () => {
@@ -357,7 +457,7 @@ describe("runPlan", () => {
         maxReplans: 1,
       });
       expect(log).toEqual(["execute new_note", "execute new_reminder"]); // the note was not made again
-      expect(result).toMatchObject({ stopped: "failed", say: "I stopped: I almost did something twice, so I stopped." });
+      expect(result).toMatchObject({ stopped: "failed", say: "Sorry, I almost did the same thing twice, so I held off." });
     });
   });
 });

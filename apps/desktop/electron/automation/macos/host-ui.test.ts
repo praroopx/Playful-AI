@@ -6,6 +6,9 @@ import { createInterface } from "node:readline";
 import { AX_TARGET_BIN, HOST_BIN, buildHost } from "../../../native/build-host";
 import { HostClient } from "./host-client";
 import { createHostUi } from "./host-ui";
+// These tests open a small "reze-host test target" window on screen. They run only when asked
+// (`bun run test:host`), so a plain `bun test` never pops a window up on the user's screen (user, 2026-12-06).
+const windows = process.env.REZE_WINDOW_TESTS === "1";
 
 // R3 end to end on real processes: a typed plan, run by agent-core, against the harmless fixture window through
 // reze-host. Needs macOS and the Accessibility permission for the app running the tests (skips otherwise).
@@ -15,7 +18,7 @@ const host = new HostClient({ binary: HOST_BIN });
 const trusted = mac ? (await host.start()).axTrusted : false;
 const APP = path.basename(AX_TARGET_BIN); // a bare binary's app name is its file name
 
-describe.skipIf(!mac || !trusted)("plan-then-execute through reze-host (fixture window)", () => {
+describe.skipIf(!mac || !trusted || !windows)("plan-then-execute through reze-host (fixture window)", () => {
   let fixture: ChildProcess;
   beforeAll(async () => {
     fixture = spawn(AX_TARGET_BIN, [], { stdio: ["pipe", "pipe", "ignore"] });

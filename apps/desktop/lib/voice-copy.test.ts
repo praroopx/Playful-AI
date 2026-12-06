@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { BRAIN_MODEL, FALLBACK_MODEL, NOT_YET_REPLY, type BrainStatus, type VoiceStatus } from "@desktop-agent/shared";
-import { CAPTION_CHARS, LINE_CHARS, captionTail, panelLine, voiceCaption, voiceHint, type PanelLineInput, keyErrorLine, brainPrivacy } from "./voice-copy";
+import { BRAIN_MODEL, NOT_YET_REPLY, type BrainStatus, type VoiceStatus } from "@desktop-agent/shared";
+import { CAPTION_CHARS, LINE_CHARS, captionTail, panelLine, voiceCaption, voiceHint, type PanelLineInput, keyErrorLine } from "./voice-copy";
 
-const none: BrainStatus = { configured: false, source: "none", model: BRAIN_MODEL, fallback: { configured: false, source: "none", model: FALLBACK_MODEL } };
+const none: BrainStatus = { configured: false, source: "none", model: BRAIN_MODEL };
 const ready: VoiceStatus = { accelerator: "Alt+Space", registered: true, mode: "hold", models: "ready" };
 
 describe("voiceHint", () => {
@@ -132,28 +132,14 @@ describe("panelLine", () => {
   });
   test("while the key field is open: what is sent, or why the key was refused", () => {
     expect(line({ brain: none, keyEntry: "editing" })).toEqual({ text: "Only the text you say or type goes to Groq.", strong: false, action: null });
-    expect(line({ brain: none, keyEntry: "invalid" })).toEqual({ text: "That doesn’t look like a Groq or GLM key.", strong: true, action: null });
+    expect(line({ brain: none, keyEntry: "invalid" })).toEqual({ text: "That doesn’t look like a Groq key.", strong: true, action: null });
   });
-  describe("Groq rate-limited without a backup key", () => {
+  // The GLM backup was removed (user, 2026-12-06): Groq's limit is shown as it is, with no "Add backup key".
+  test("Groq rate-limited: the reason, and no button", () => {
     const limit = "Groq’s limit is reached. Try again in 12 seconds.";
     const groq: BrainStatus = { ...none, configured: true, source: "env" };
-    const backup = { label: "Add backup key", request: "add-key" } as const;
-    test("a typed task's failed answer offers the backup key field", () => {
-      expect(line({ brain: groq, reply: { ok: false, message: limit } })).toEqual({ text: limit, strong: true, action: backup });
-    });
-    test("a spoken task's brain error offers it too", () => {
-      expect(line({ brain: groq, voice: { phase: "unavailable", reason: "brain-error", detail: limit } })).toEqual({ text: limit, strong: true, action: backup });
-    });
-    test("not once the backup is configured, nor for other failures or an answer that merely says the words", () => {
-      const both: BrainStatus = { ...groq, fallback: { ...groq.fallback, configured: true, source: "keychain" } };
-      expect(line({ brain: both, reply: { ok: false, message: limit } })?.action).toBeNull();
-      expect(line({ brain: groq, reply: { ok: false, message: "Groq is busy." } })?.action).toBeNull();
-      expect(line({ brain: groq, reply: { ok: true, text: "The speed limit is reached at 60." } })?.action).toBeNull();
-      expect(line({ brain: null, reply: { ok: false, message: limit } })?.action).toBeNull();
-    });
-  });
-  test("a GLM key saved in the panel adds no line of its own", () => {
-    expect(line({ brain: { ...none, configured: true, source: "env", fallback: { ...none.fallback, configured: true, source: "keychain" } } })).toBeNull();
+    expect(line({ brain: groq, reply: { ok: false, message: limit } })).toEqual({ text: limit, strong: true, action: null });
+    expect(line({ brain: groq, voice: { phase: "unavailable", reason: "brain-error", detail: limit } })).toEqual({ text: limit, strong: true, action: null });
   });
   test("toggle mode on a Mac offers hold-to-talk", () => {
     expect(line({ status: { ...ready, mode: "toggle" } })).toEqual({
@@ -169,8 +155,8 @@ describe("panelLine", () => {
   });
 });
 
-test("a refused key says why: not a Groq or GLM key, or this computer cannot store it safely (review finding 8)", () => {
-  expect(keyErrorLine(new Error("Error invoking remote method 'brain:set-key': Error: Invalid IPC input: ✖ not a Groq or GLM API key"))).toBe("That doesn’t look like a Groq or GLM key.");
+test("a refused key says why: not a Groq key, or this computer cannot store it safely (review finding 8)", () => {
+  expect(keyErrorLine(new Error("Error invoking remote method 'brain:set-key': Error: Invalid IPC input: ✖ not a Groq API key"))).toBe("That doesn’t look like a Groq key.");
   expect(keyErrorLine(new Error("Error invoking remote method 'brain:set-key': Error: This computer can’t store the key safely, so it was not saved."))).toBe("This computer can’t store the key safely.");
 });
 
@@ -226,10 +212,4 @@ describe("streaming answers show their newest words", () => {
   test("what was heard is not trimmed: the caption clamps it from the start", () => {
     expect(voiceCaption({ phase: "thinking", heard: answer })).toBe(`“${answer}”`);
   });
-});
-
-test("the privacy line names every provider that can receive text", () => {
-  expect(brainPrivacy(null)).toBe("Only the text you say or type goes to Groq.");
-  const both = { configured: true, source: "keychain" as const, model: "m", fallback: { configured: true, source: "keychain" as const, model: "g" } };
-  expect(brainPrivacy(both)).toBe("Only the text you say or type goes to Groq, or to GLM when Groq is busy.");
 });

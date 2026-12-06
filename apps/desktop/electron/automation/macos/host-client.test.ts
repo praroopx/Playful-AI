@@ -6,6 +6,9 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { AX_TARGET_BIN, HOST_BIN, HOST_TEST_BIN, NATIVE_DIR, buildHost } from "../../../native/build-host";
 import { HostClient } from "./host-client";
+// These tests open a small "reze-host test target" window on screen. They run only when asked
+// (`bun run test:host`), so a plain `bun test` never pops a window up on the user's screen (user, 2026-12-06).
+const windows = process.env.REZE_WINDOW_TESTS === "1";
 
 // Real-process tests of reze-host (Task 10, R2). macOS only. AX tests also need the Accessibility permission
 // for the app running the tests; they skip without it (nothing is ever changed in System Settings).
@@ -83,7 +86,7 @@ describe.skipIf(!mac)("reze-host: the boundary validates everything", () => {
       '{"id":7,"method":"ax.read","params":{"app":{"pid":"1"}}}',
       '{"id":8,"method":"ax.read","params":{"app":{"name":"Finder"},"maxNodes":1e9}}',
       '{"id":9,"method":"ax.setValue","params":{"element":"g1.0"}}',
-      `{"id":10,"method":"ping","params":{"x":"${"a".repeat(70_000)}"}}`,
+      `{"id":10,"method":"ping","params":{"x":"${"a".repeat(600_000)}"}}`,
       '{"id":11,"method":"ping","timeoutMs":0}',
     ];
     bad.forEach(s.send);
@@ -248,7 +251,7 @@ describe.skipIf(!mac)("reze-host: real operations (read-only)", () => {
   });
 });
 
-describe.skipIf(!mac)("reze-host: Accessibility actions on a harmless test window", () => {
+describe.skipIf(!mac || !windows)("reze-host: Accessibility actions on a harmless test window", () => {
   let target: ChildProcess | undefined;
   let pid = 0;
   beforeAll(async () => {

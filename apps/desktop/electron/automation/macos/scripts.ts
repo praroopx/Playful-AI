@@ -126,8 +126,16 @@ export function createScriptActions(run: Run, options: { home?: string } = {}): 
         ? { ok: true, detail: `The volume is ${level}%.` }
         : { ok: false, code: "NOT_VERIFIED", message: `The volume reads ${result.stdout}%, not ${level}%.`, retry: "unsafe" };
     },
-    async open_url({ url }: { url: string }, signal) {
-      const result = await run("open", [url], signal); // the schema allows only http and https links
+    async wait({ seconds }: { seconds: number }, signal) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, seconds * 1000);
+        signal.addEventListener("abort", () => (clearTimeout(timer), done()), { once: true });
+      });
+      return signal.aborted ? { ok: false, code: "CANCELLED", message: "Stopped.", retry: "safe" } : { ok: true, detail: "Waited." };
+    },
+    async open_url({ url, app }: { url: string; app?: string }, signal) {
+      // The schema allows only http and https links; a named browser opens it there (execFile: no shell).
+      const result = await run("open", app ? ["-a", app, url] : [url], signal);
       return result.ok ? { ok: true, detail: `Opened ${url}.` } : failure(result, "Opening the link");
     },
     async new_note({ title, body }: { title: string; body: string }, signal) {

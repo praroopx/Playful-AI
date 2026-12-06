@@ -26,7 +26,7 @@ const electron = Bun.spawn(["bunx", "electron", `--inspect=${MAIN_PORT}`, ".", `
   stdout: "ignore",
   stderr: "ignore",
   // The fake task never talks to a brain; no key is passed on.
-  env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["GROQ_API_KEY", "ZHIPU_API_KEY", "PLAYFUL_E2E_BRAIN_URL"].includes(key))), PLAYFUL_E2E: "1" },
+  env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["GROQ_API_KEY", "PLAYFUL_E2E_BRAIN_URL"].includes(key))), PLAYFUL_E2E: "1" },
 });
 const done = (code: number) => {
   electron.kill();
@@ -124,7 +124,7 @@ try {
   };
 
   // 1. A pause: caption, then the still pause mark; the panel does not open by itself.
-  await hook("start(false)");
+  await hook('start("pause")');
   const caption = await until<string>("document.querySelector('p[class*=caption]')?.textContent ?? ''", (t) => t === "Paused. You clicked.");
   check("a pause shows the caption “Paused. You clicked.”", caption === "Paused. You clicked.", caption);
   await Bun.sleep(600); // the outline has grown and the words have faded in
@@ -168,7 +168,7 @@ try {
   check("Continue resumes and ends the task; the card goes and its last words show", (await pausedId()) === null && (await page.evaluate<string | null>(card)) === null, { after, id: await pausedId() });
 
   // 5. An uncertain step: the question and two answers instead of Continue; Stop is final.
-  await hook("start(true)");
+  await hook('start("question")');
   await until<boolean>(markOn, Boolean, 5000);
   await hook("open()");
   const asked = await until<string | null>(card, (t) => t !== null && t.includes("before you took over?"));
@@ -185,6 +185,51 @@ try {
   const again = await page.evaluate<{ accepted: boolean }>(`window.api.resumeAutomation({ id: ${JSON.stringify(second)} })`);
   check("a stopped task can never be continued", again.accepted === false, again);
   await shot("4-stopped");
+
+  // 6. R5: a sensitive step waits for Return. The panel opens itself for it; there is no yes button.
+  const confirmCard = `(() => { const c = document.querySelector('section[aria-label="Confirm step"]'); return c && getComputedStyle(c).opacity === '1' ? c.innerText : null; })()`;
+  const result = () => hook("lastResult()") as Promise<string | null>;
+  const untilResult = async () => {
+    const end = Date.now() + 3000;
+    let r = await result();
+    while (r === null && Date.now() < end) {
+      await Bun.sleep(50);
+      r = await result();
+    }
+    return r;
+  };
+  const frontApp = async () => (await $`lsappinfo info -only name ${(await $`lsappinfo front`.text()).trim()}`.text()).trim();
+  const frontBefore = await frontApp();
+  await hook('start("confirm")');
+  const asking = await until<string | null>(confirmCard, (t) => t !== null);
+  await Bun.sleep(300);
+  const frontDuring = await frontApp();
+  check("the confirm card does not take the front from the app in use (no false takeover)", frontDuring === frontBefore, { frontBefore, frontDuring });
+  check("a sensitive step opens the confirm card with exactly what will happen", !!asking && asking.includes("Click “Delete” in Test App") && asking.includes("Return"), asking);
+  const sized = await page.evaluate<{ w: number; h: number }>(size);
+  check("the confirm card uses the open panel's size (340 x 106)", sized.w === 340 && sized.h === 106, sized);
+  const buttons = await page.evaluate<string[]>(`[...document.querySelectorAll('section[aria-label="Confirm step"] button')].map((b) => b.textContent)`);
+  check("the confirm card has no yes button (only Cancel)", JSON.stringify(buttons) === '["Cancel"]', buttons);
+  await shot("5-confirm");
+  await Bun.sleep(500); // Return counts only once the card has finished arriving
+  await press("Escape", "Escape", 27);
+  check("Escape on the confirm card says no: nothing is clicked", (await untilResult()) === "declined (clicks: 0)", await result());
+  await until<string | null>(confirmCard, (t) => t === null); // the old card has gone before the next one comes
+  await hook('start("confirm")');
+  await until<string | null>(confirmCard, (t) => t !== null);
+  await page.evaluate(`[...document.querySelectorAll('section[aria-label="Confirm step"] button')].find((b) => b.textContent === "Cancel").click()`);
+  check("Cancel says no: nothing is clicked", (await untilResult()) === "declined (clicks: 0)", await result());
+  await until<string | null>(confirmCard, (t) => t === null);
+  await page.evaluate("window.__confirmId = null; window.api.onAutomationEvent((e) => { if (e.type === 'confirm') window.__confirmId = e.id; }); 1");
+  await hook('start("confirm")');
+  await until<string | null>(confirmCard, (t) => t !== null);
+  await Bun.sleep(500);
+  // Review finding 4: the page's word is not enough; main wants a real Return in the panel.
+  const forged = await page.evaluate<{ accepted: boolean }>("window.api.confirmAutomation({ id: window.__confirmId, yes: true })");
+  check("a yes from the page without a real Return key press is refused, and the card stays", forged.accepted === false && (await page.evaluate<string | null>(confirmCard)) !== null && (await result()) === null, forged);
+  await hook('press("Return")'); // through Electron's input path, which main's Return check watches
+  check("Return says yes: the step runs once", (await untilResult()) === "finished (clicks: 1)", { result: await result(), keys: await hook("keys()") });
+  check("the confirm card goes when the confirmation is over", (await until<string | null>(confirmCard, (t) => t === null)) === null);
   check("no console errors or CSP violations", page.problems.length === 0, page.problems);
   page.close();
   main.close();

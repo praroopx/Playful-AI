@@ -39,6 +39,10 @@
 .open:has(.said) .shape path {
   d: var(--d-tall);
 }
+/* A confirmation (R5) fills the open window: the tall outline, 340 by 106. */
+.open.confirming .shape path {
+  d: var(--d-tall);
+}
 /* The paused-task card (P4): the same outline grown further, 340 by 196. */
 .open.carded .shape path {
   d: var(--d-paused);
@@ -265,7 +269,8 @@
   height: 11px;
   stroke: var(--color-ink-faint);
 }
-.keycap kbd {
+.keycap kbd,
+.key {
   display: flex;
   align-items: center;
   height: 18px;
@@ -517,6 +522,51 @@
 .open.carded .card .steps li,
 .open.carded .card .question,
 .open.carded .card button {
+  pointer-events: auto;
+}
+
+/* The confirmation (R5) in the task box's place, inside the open size (340 by 106): what will happen, in Eye White on
+   the 26px text inset at 40 (two lines at most, the whole text on hover), then at 80 the Return keycap with its words
+   and Cancel, right-aligned like Stop, 8px above the outline's bottom. Nothing to click says yes. */
+.ask {
+  position: absolute;
+  top: 40px;
+  right: 14px;
+  left: 26px;
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 18px;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.go {
+  position: absolute;
+  top: 80px;
+  right: 14px;
+  left: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  transition: opacity 120ms ease;
+}
+/* Answered: everything waits, dimmed, for main to close the confirmation. */
+.go[aria-busy="true"] {
+  opacity: 0.45;
+}
+.confirm button:disabled {
+  cursor: default;
+}
+.open .confirm .ask,
+.open .confirm button {
   pointer-events: auto;
 }
 

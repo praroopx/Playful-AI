@@ -29,6 +29,13 @@ export const AutomationEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("resumed"), id }),
   /** The paused task is over: finished, stopped, failed or expired. `say` is what Reze reports. */
   z.strictObject({ type: z.literal("ended"), id, say: z.string().max(500) }),
+  /**
+   * R5: a sensitive step waits for the user. `text` is what will happen, built by main from the catalog's describe()
+   * on the RESOLVED target (the real element's name, never the model's words). Only Return in the open panel says yes.
+   */
+  z.strictObject({ type: z.literal("confirm"), id, text: line }),
+  /** R5: that confirmation is over (answered, timed out, or the run was cancelled); the card goes. */
+  z.strictObject({ type: z.literal("confirm-closed"), id }),
 ]);
 export type AutomationEvent = z.infer<typeof AutomationEventSchema>;
 
@@ -38,5 +45,8 @@ export type AutomationResume = z.infer<typeof AutomationResumeSchema>;
 /** renderer → main: Stop (terminal). */
 export const AutomationStopSchema = z.strictObject({ id });
 export type AutomationStop = z.infer<typeof AutomationStopSchema>;
-/** main's answer to Continue or Stop: whether it was accepted (a stale or unknown id is a no-op). */
+/** renderer → main (R5): the answer to one confirmation. Only the pending confirmation's id is accepted, once. */
+export const AutomationConfirmSchema = z.strictObject({ id, yes: z.boolean() });
+export type AutomationConfirm = z.infer<typeof AutomationConfirmSchema>;
+/** main's answer to Continue, Stop or a confirmation: whether it was accepted (a stale or unknown id is a no-op). */
 export type AutomationAnswer = { accepted: boolean };

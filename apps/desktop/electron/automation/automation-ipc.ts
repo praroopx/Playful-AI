@@ -1,4 +1,4 @@
-import { type AutomationAnswer, AutomationResumeSchema, AutomationStopSchema, parseInput } from "@desktop-agent/shared";
+import { type AutomationAnswer, type AutomationConfirm, AutomationConfirmSchema, AutomationResumeSchema, AutomationStopSchema, parseInput } from "@desktop-agent/shared";
 
 /**
  * The renderer's two Cooperative Control requests, as plain handlers so they are unit-tested without Electron
@@ -9,11 +9,13 @@ import { type AutomationAnswer, AutomationResumeSchema, AutomationStopSchema, pa
 export type AutomationControl = {
   resume(request: { id: string; uncertain?: "happened" | "redo" }): Promise<AutomationAnswer>;
   stop(request: { id: string }): AutomationAnswer;
+  /** R5: the answer to the pending confirmation (main's ConfirmGate). Absent: every answer is refused. */
+  confirm?(request: AutomationConfirm): AutomationAnswer;
   /** The held paused task's id, if any: main grants the paused card's window size only while there is one. */
   readonly pausedId: string | null;
 };
 
-export function automationIpc<E>(isTrusted: (event: E) => boolean, control: Pick<AutomationControl, "resume" | "stop">) {
+export function automationIpc<E>(isTrusted: (event: E) => boolean, control: Pick<AutomationControl, "resume" | "stop" | "confirm">) {
   const assertTrusted = (event: E) => {
     if (!isTrusted(event)) throw new Error("Blocked IPC call from an untrusted sender");
   };
@@ -26,6 +28,12 @@ export function automationIpc<E>(isTrusted: (event: E) => boolean, control: Pick
     stop(event: E, value: unknown): AutomationAnswer {
       assertTrusted(event);
       return { accepted: control.stop(parseInput(AutomationStopSchema, value)).accepted };
+    },
+    /** R5: yes or no to the pending confirmation; main's gate accepts only its own pending id, once. */
+    confirm(event: E, value: unknown): AutomationAnswer {
+      assertTrusted(event);
+      const request = parseInput(AutomationConfirmSchema, value);
+      return { accepted: control.confirm?.(request).accepted ?? false };
     },
   };
 }

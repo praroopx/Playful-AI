@@ -121,4 +121,5 @@ export function registerIpcHandlers(appOrigin: string, handlers: Handlers): void
   const automation = automationIpc(trusted, handlers.automation);
   ipcMain.handle(IPC_CHANNELS.automationResume, (event, value: unknown) => automation.resume(event, value));
   ipcMain.handle(IPC_CHANNELS.automationStop, (event, value: unknown) => automation.stop(event, value));
+  ipcMain.handle(IPC_CHANNELS.automationConfirm, (event, value: unknown) => automation.confirm(event, value));
 }

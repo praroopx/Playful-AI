@@ -59,9 +59,9 @@ describe("createBrainPlanner", () => {
 });
 
 describe("plan mode tools (R3)", () => {
-  test("two tools only; the plan tool lists every action compactly and never offers reads", () => {
+  test("the plan tool, explore, and (Phase A) remember, forget and save_skill; the plan tool lists every action compactly and never offers reads", () => {
     const tools = planTools(CATALOG);
-    expect(tools.map((t) => t.name)).toEqual(["submit_plan", "explore"]);
+    expect(tools.map((t) => t.name)).toEqual(["submit_plan", "explore", "remember", "forget", "save_skill"]);
     const plan = tools[0]!;
     expect(plan.description).toContain("set_volume {level 0-100}");
     expect(plan.description).toContain("play_pause {app=Music|Spotify}");
@@ -72,7 +72,7 @@ describe("plan mode tools (R3)", () => {
     expect(Object.keys(props).sort()).toEqual(["params", "skill", "steps"]);
     const actions = (plan.parameters as { properties: { steps: { items: { properties: { action: { enum: string[] } } } } } }).properties.steps.items.properties.action.enum;
     expect(actions).not.toContain("read_app");
-    expect(actions).toHaveLength(CATALOG.length - 1);
+    expect(actions).toHaveLength(CATALOG.filter((s) => !s.read).length);
   });
 
   test("a re-plan shows the brain its plan, what ran and why it stopped, and offers only the plan tool", async () => {

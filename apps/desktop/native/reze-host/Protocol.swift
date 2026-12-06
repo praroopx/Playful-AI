@@ -8,7 +8,7 @@ import Foundation
 // parameter is checked here, whatever the TypeScript side already checked.
 
 let HOST_VERSION = "0.1.0"
-let MAX_LINE_BYTES = 64 * 1024
+let MAX_LINE_BYTES = 512 * 1024 // a drawing.paste scene is up to 200 KB, more once JSON-escaped
 
 struct HostError: Error {
   let code: String

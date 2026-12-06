@@ -8,6 +8,9 @@ import { AX_TARGET_BIN, HOST_BIN, buildHost } from "../../../native/build-host";
 import { CooperativeControl } from "../cooperative";
 import { HostClient } from "./host-client";
 import { createHostUi } from "./host-ui";
+// These tests open a small "reze-host test target" window on screen. They run only when asked
+// (`bun run test:host`), so a plain `bun test` never pops a window up on the user's screen (user, 2026-12-06).
+const windows = process.env.REZE_WINDOW_TESTS === "1";
 
 // P3 end to end on real processes: reze-host's monitor → HostClient.onEvent → CooperativeControl → agent-core's
 // pause → checkpoint → Continue/Stop, against the harmless fixture window. The "person" is the fixture changing
@@ -72,7 +75,7 @@ async function setup() {
   return { f, host, events, control, run };
 }
 
-describe.skipIf(!mac || !trusted)("Cooperative Control end to end (real reze-host + fixture)", () => {
+describe.skipIf(!mac || !trusted || !windows)("Cooperative Control end to end (real reze-host + fixture)", () => {
   test("a change Reze did not make pauses the plan after exactly one press; Continue does the rest, never a press twice", async () => {
     const { f, events, control, run } = await setup();
     const r = await run();
@@ -111,6 +114,6 @@ describe.skipIf(!mac || !trusted)("Cooperative Control end to end (real reze-hos
     expect((await control.resume({ id })).accepted).toBe(true);
     expect(f.bumps()).toBe(1);
     expect(events.at(-1)).toMatchObject({ type: "ended" });
-    expect((events.at(-1) as { say: string }).say).toContain("I stopped");
+    expect((events.at(-1) as { say: string }).say).toContain("Sorry");
   });
 });

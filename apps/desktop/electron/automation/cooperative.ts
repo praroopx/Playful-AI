@@ -5,7 +5,10 @@ import {
   type PlanResult,
   type RunPlanOptions,
   resumePlan,
+  type RunTaskOptions,
   runPlan,
+  runTask,
+  type TaskResult,
 } from "@desktop-agent/agent-core";
 import { type ActivityKind, type AutomationAnswer, type AutomationEvent, AutomationEventSchema, type AutomationResume, type AutomationStop } from "@desktop-agent/shared";
 
@@ -72,9 +75,34 @@ export class CooperativeControl {
     const pause = this.reserve(); // synchronously, before any await
     this.drop("A new task started, so I dropped the paused one.");
     const { plan, signal, ...context } = options;
-    await this.begin();
-    const result = await runPlan({ ...context, executor: this.watching(context.executor), plan, signal, pause, now: this.now });
-    return this.settle(result, context, null);
+    try {
+      await this.begin();
+      const result = await runPlan({ ...context, executor: this.watching(context.executor), plan, signal, pause, now: this.now });
+      return this.settle(result, context, null);
+    } catch (error) {
+      this.abandon(); // a brain error mid-run (a re-plan) must not leave the control locked (review finding 2)
+      throw error;
+    }
+  }
+
+  /**
+   * An open-ended task explored step by step (ReAct), watched like a plan: a person taking over STOPS it
+   * ("interrupted", no checkpoint: P2's rule for exploration). Never alongside a plan; a paused plan is dropped.
+   */
+  async explore(options: Omit<RunTaskOptions, "pause">): Promise<TaskResult> {
+    if (this.running) throw new Error("a task is already running");
+    const pause = this.reserve();
+    this.drop("A new task started, so I dropped the paused one.");
+    try {
+      await this.begin();
+      const result = await runTask({ ...options, executor: this.watching(options.executor), pause });
+      this.running = null;
+      void this.deps.host.request("monitor.stop");
+      return result;
+    } catch (error) {
+      this.abandon();
+      throw error;
+    }
   }
 
   /** IPC Continue: only for the paused task's id, once, and only main goes on to clear the latch. */
@@ -101,6 +129,15 @@ export class CooperativeControl {
         now: this.now,
       });
       return { accepted: true, result: this.settle(result, held.context, held) };
+    } catch (error) {
+      this.abandon();
+      if (this.held === held) {
+        held.checkpoint.state = "ended";
+        this.timers.clear(held.timer);
+        this.held = null;
+        this.deps.emit(AutomationEventSchema.parse({ type: "ended", id: held.checkpoint.id, say: "Something went wrong with that task, so I dropped it." }));
+      }
+      throw error;
     } finally {
       escape.release(); // Escape goes back to other apps however the resumed run ended
     }
@@ -116,6 +153,12 @@ export class CooperativeControl {
     void this.deps.host.request("monitor.stop");
     this.deps.emit(AutomationEventSchema.parse({ type: "ended", id: held.checkpoint.id, say: "Okay, I stopped that task." }));
     return { accepted: true };
+  }
+
+  /** A run ended by an exception: nothing is running any more and the monitor is disarmed (its latch reset). */
+  private abandon(): void {
+    this.running = null;
+    void this.deps.host.request("monitor.stop");
   }
 
   /** Marks a run as started and returns its pause signal. Synchronous, so two requests can never both start one. */

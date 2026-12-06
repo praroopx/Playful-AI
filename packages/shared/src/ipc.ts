@@ -1,4 +1,4 @@
-import type { AutomationAnswer, AutomationEvent, AutomationResume, AutomationStop } from "./automation";
+import type { AutomationAnswer, AutomationConfirm, AutomationEvent, AutomationResume, AutomationStop } from "./automation";
 import { z } from "./zod";
 import type { AskResult, BrainStatus } from "./brain";
 import type { VoiceAccessRequest, VoiceEvent, VoiceStatus } from "./voice";
@@ -38,11 +38,11 @@ export type DesktopApi = {
   cancelVoice(turn: number): Promise<void>;
   /** Opens macOS's Accessibility prompt (hold-to-talk) or the microphone privacy settings. */
   requestVoiceAccess(request: VoiceAccessRequest): Promise<void>;
-  /** Whether the AI brain and its GLM backup have keys (never the keys themselves). */
+  /** Whether the AI brain has a key (never the key itself). */
   getBrainStatus(): Promise<BrainStatus>;
-  /** Saves a Groq or GLM key, encrypted with the OS keychain, in that provider's file; rejects anything else. */
+  /** Saves a Groq key, encrypted with the OS keychain; rejects anything else. */
   setBrainKey(key: string): Promise<BrainStatus>;
-  /** Deletes every saved key (Groq and GLM). */
+  /** Deletes the saved key. */
   clearBrainKey(): Promise<BrainStatus>;
   /** Sends a typed task to the AI brain; the answer is shown, not spoken. */
   ask(task: string): Promise<AskResult>;
@@ -52,6 +52,8 @@ export type DesktopApi = {
   resumeAutomation(request: AutomationResume): Promise<AutomationAnswer>;
   /** Stop the paused task with this id, for good. */
   stopAutomation(request: AutomationStop): Promise<AutomationAnswer>;
+  /** R5: answer the pending confirmation with this id (yes only from Return in the open panel). */
+  confirmAutomation(request: AutomationConfirm): Promise<AutomationAnswer>;
 };
 
 /** Validates data arriving over IPC; the renderer is untrusted, so main calls this before any handler logic. */

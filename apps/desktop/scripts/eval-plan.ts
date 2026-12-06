@@ -2,10 +2,13 @@
  * `bun run eval:plan` (Task 10, R3): plan-then-execute against per-step ReAct, on the REAL Groq brain, with a fake
  * executor (nothing happens on the Mac). Counts Groq calls, the tokens Groq reports, and model latency per task.
  * Paces itself under the free tier's ~8,000 tokens a minute. Needs GROQ_API_KEY in the root .env.local.
- * `--runs <n>` repeats each task (default 2). Writes bench/plan-eval-latest.json.
+ * `--runs <n>` repeats each task (default 2). `--only <text>` runs only tasks whose prompt contains it, `--mode plan|react`
+ * only that mode, and `--trace` prints every plan and why a step failed (to see why a re-plan happened).
+ * Writes bench/plan-eval-latest.json.
  */
-import { BrainKeySchema, keyProvider } from "@desktop-agent/shared";
-import { CATALOG, type ExecResult, type Executor, runPlan, runTask } from "@desktop-agent/agent-core";
+import { BrainKeySchema } from "@desktop-agent/shared";
+import { CATALOG, type ExecResult, type Executor, runPlan, runTask, validatePlan } from "@desktop-agent/agent-core";
+import { SMALL_MODEL, createTieredBrain } from "../electron/brain/tiered";
 import path from "node:path";
 import { type Brain, BrainError, type BrainEvent, type ToolCall } from "../electron/brain/brain";
 import { ACTING_PROMPT, PLAN_PROMPT } from "../electron/brain/conversation";
@@ -13,12 +16,21 @@ import { createGroqBrain } from "../electron/brain/groq";
 import { PLAN_TOOL, catalogTools, createBrainPlanner, createReplanner, planTools } from "../electron/brain/planner";
 
 const key = BrainKeySchema.safeParse(process.env.GROQ_API_KEY ?? "");
-if (!key.success || keyProvider(key.data) !== "groq") {
+if (!key.success) {
   console.log("- skipped: no GROQ_API_KEY");
   process.exit(0);
 }
 const runsArg = process.argv.indexOf("--runs");
 const RUNS = runsArg > 0 ? Number(process.argv[runsArg + 1]) : 2;
+const flag = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+const ONLY = flag("--only");
+const MODE = flag("--mode");
+const TRACE = process.argv.includes("--trace");
+/** --tiered: Phase A's routing (gpt-oss-20b first, 120b only for a broken plan) instead of 120b alone. */
+const TIERED = process.argv.includes("--tiered");
 
 type Call = { ms: number; prompt: number; completion: number };
 /** Wraps the real brain: one record per call (latency to the last event, tokens Groq reported). Paces under the rate limit. */
@@ -105,7 +117,8 @@ function fakeExecutor(log: string[]): Executor {
 }
 
 const TASKS: { prompt: string; expect: string[] }[] = [
-  { prompt: "Open Spotify and play some music.", expect: ["open_app", "play_pause"] },
+  // R3 replaced the play/pause toggle with an explicit play (a toggle could pause music that was already playing).
+  { prompt: "Open Spotify and play some music.", expect: ["open_app", "play"] },
   { prompt: "Set the volume to 30.", expect: ["set_volume"] },
   { prompt: "Make a note called Groceries that says milk, eggs and bread.", expect: ["new_note"] },
   { prompt: "Open TextEdit and type hello world into the document.", expect: ["open_app", "type_text"] },
@@ -138,17 +151,48 @@ async function plan(brain: Brain, prompt: string, log: string[]) {
     if (e.type === "text") text += e.delta;
   }
   if (!call || call.name !== PLAN_TOOL) return `(no plan: ${call?.name ?? text.slice(0, 80)})`;
-  const replan = createReplanner({ brain, system: PLAN_PROMPT, chat, tools, firstPlan: call.args });
+  if (TRACE) console.log(`      plan 1: ${JSON.stringify(call.args)}`);
+  const replanner = createReplanner({ brain, system: PLAN_PROMPT, chat, tools, firstPlan: call.args });
+  let n = 1;
+  const replan: typeof replanner = async (...args) => {
+    const next = await replanner(...args);
+    if (TRACE) console.log(`      re-plan after: ${JSON.stringify(args[0]).slice(0, 600)}\n      plan ${++n}: ${JSON.stringify(next).slice(0, 600)}`);
+    return next;
+  };
   const result = await runPlan({ ...base(fakeExecutor(log)), plan: call.args, replan });
   return `${result.stopped}: ${result.say}`;
 }
 
 type Row = { task: string; mode: "react" | "plan"; run: number; calls: number; prompt: number; completion: number; modelMs: number; actions: string[]; correct: boolean; say: string };
 const rows: Row[] = [];
-const groq = createGroqBrain({ key: () => key.data });
+/** --trace: a copy of each streamed reply is scanned for Groq's in-stream error, and only its type and code (plus the
+ *  start of the model's failed output) are printed. Nothing from the request or the key is ever printed. */
+const tracingFetch: typeof fetch = Object.assign(async (...args: Parameters<typeof fetch>) => {
+  const response = await fetch(...args);
+  if (!response.body) return response;
+  const [mine, theirs] = response.body.tee();
+  void (async () => {
+    const text = await new Response(theirs).text();
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("data: {") || !line.includes('"error"')) continue;
+      const error = (JSON.parse(line.slice(6)) as { error?: { type?: string; code?: string; failed_generation?: string } }).error;
+      console.log(`      groq error: type=${error?.type} code=${error?.code} failed_generation=${JSON.stringify(error?.failed_generation ?? "").slice(0, 400)}`);
+    }
+  })();
+  return new Response(mine, { status: response.status, statusText: response.statusText, headers: response.headers });
+}, fetch);
+const groqLarge = createGroqBrain({ key: () => key.data, ...(TRACE ? { fetch: tracingFetch } : {}) });
+const groq = TIERED
+  ? createTieredBrain({
+      small: createGroqBrain({ key: () => key.data, model: SMALL_MODEL, ...(TRACE ? { fetch: tracingFetch } : {}) }),
+      large: groqLarge,
+      validPlan: (plan) => validatePlan(plan, CATALOG).ok,
+      log: (line) => console.log(`      ${line}`),
+    })
+  : groqLarge;
 for (let run = 1; run <= RUNS; run++) {
-  for (const task of TASKS) {
-    for (const mode of ["react", "plan"] as const) {
+  for (const task of TASKS.filter((t) => !ONLY || t.prompt.includes(ONLY))) {
+    for (const mode of (["react", "plan"] as const).filter((m) => !MODE || m === MODE)) {
       console.log(`… ${mode} | ${task.prompt}`);
       const { brain, calls } = counting(groq);
       const log: string[] = [];

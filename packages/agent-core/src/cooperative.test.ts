@@ -114,7 +114,7 @@ describe("pausing: before, during and after an action", () => {
   });
 
   test("the host's own latch (INTERRUPTED, retry safe) pauses even before our pause signal arrives", async () => {
-    const { ex, log } = executor({ onExecute: (_n, n) => (n === 2 ? { ok: false, code: "INTERRUPTED", message: "You took over, so I stopped.", retry: "safe" } : undefined) });
+    const { ex, log } = executor({ onExecute: (_n, n) => (n === 2 ? { ok: false, code: "INTERRUPTED", message: "You took over, so I’ll leave it to you.", retry: "safe" } : undefined) });
     const r = await runPlan({ ...base(ex), plan: { steps: [vol(10), vol(20), vol(30)] } });
     expect(r.stopped).toBe("paused");
     expect(log).toHaveLength(2);
@@ -135,7 +135,7 @@ describe("pausing: before, during and after an action", () => {
     const { ex } = executor({ onExecute: () => (pause.abort(), undefined) });
     let i = 0;
     const r = await runTask({ ...base(ex, { pause: pause.signal }), planner: { next: async () => (i++ < 3 ? { type: "act", action: "set_volume", args: { level: 5 } } : { type: "finish", say: "x" }) } });
-    expect(r).toMatchObject({ stopped: "interrupted", say: "You took over, so I stopped." });
+    expect(r).toMatchObject({ stopped: "interrupted", say: "You took over, so I’ll leave it to you." });
   });
 });
 
@@ -216,7 +216,7 @@ describe("resuming: only explicitly, once, and only after looking again", () => 
     const { ex, log, checkpoint } = await pausedPlan([step("open_app", { app: "Mail" }, { frontmostApp: "Mail" }), vol(20)], { front: "Mail" });
     const away = executor({ front: "Safari" });
     const r = await resumePlan({ ...base(away.ex), checkpoint, permit: { id: checkpoint.id } });
-    expect(r).toMatchObject({ stopped: "failed", say: "I stopped: Mail isn’t in front any more." });
+    expect(r).toMatchObject({ stopped: "failed", say: "Sorry, Mail isn’t in front any more." });
     expect(away.log).toEqual([]);
     expect(log).toHaveLength(1);
   });
@@ -300,7 +300,7 @@ describe("uncertain steps are never replayed blindly", () => {
       permit: { id: cp(first).id, uncertain: "happened" },
       replan: async () => ({ steps: [click("Send"), vol(30)] }),
     });
-    expect(resumed.say).toBe("I stopped: I almost did something twice, so I stopped.");
+    expect(resumed.say).toBe("Sorry, I almost did the same thing twice, so I held off.");
     expect(second.log.filter((l) => l === "execute click Send")).toHaveLength(1);
     expect(log).toBeDefined();
   });

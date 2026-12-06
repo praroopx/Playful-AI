@@ -1,4 +1,4 @@
-import { type ActionSpec, MAX_PLAN_STEPS, type NextStep, type Observation, type Planner, ROLES, type Replan, SKILLBOOK } from "@desktop-agent/agent-core";
+import { type ActionSpec, MAX_PLAN_STEPS, type NextStep, type Observation, type Planner, ROLES, type Replan, SKILLBOOK, type Skill } from "@desktop-agent/agent-core";
 import { z } from "@desktop-agent/shared/zod";
 import type { Brain, BrainMessage, ChatMessage, ToolCall, ToolSpec } from "./brain";
 import { redactSecrets } from "./guard";
@@ -48,6 +48,9 @@ export function createBrainPlanner({ brain, system, chat, tools, first }: BrainP
 }
 
 export const PLAN_TOOL = "submit_plan";
+export const REMEMBER_TOOL = "remember";
+export const FORGET_TOOL = "forget";
+export const SAVE_SKILL_TOOL = "save_skill";
 export const EXPLORE_TOOL = "explore";
 
 /** "set_volume {level 0-100}", "play_pause {app=Music|Spotify}": one compact line per action for the plan tool. */
@@ -65,22 +68,25 @@ function signature(spec: { name: string; args: z.ZodType }): string {
  * Plan mode's two tools (Task 10, R3): one call returns the whole task as a plan; `explore` hands genuinely
  * open-ended tasks to the step-by-step loop. Reads are not offered: plans never send screen contents back.
  */
-export function planTools(catalog: readonly ActionSpec<unknown>[]): ToolSpec[] {
+export function planTools(catalog: readonly ActionSpec<unknown>[], userSkills: readonly Skill[] = []): ToolSpec[] {
   const actions = catalog.filter((s) => !s.read);
-  const skills = SKILLBOOK.map((k) => `${signature({ name: k.id, args: k.params })} ${k.description}`);
+  const skills = [...SKILLBOOK, ...userSkills].map((k) => `${signature({ name: k.id, args: k.params })} ${k.description}`);
   return [
     {
       name: PLAN_TOOL,
       description:
         `Do a task on the user's computer; every step is checked and anything sensitive is confirmed by the user. ` +
-        `Prefer a skill when one fits: send {skill, params}. Skills: ${skills.join("; ")}. ` +
-        `Otherwise send {steps} run in order. Actions: ${actions.map(signature).join("; ")}. ` +
+        // R3 live: "open TextEdit and type hello world" came back as the open_app skill alone, dropping the typing.
+        `Use a skill ONLY when it does the whole task by itself: send {skill, params}. Skills: ${skills.join("; ")}. ` +
+        `For anything more, send {steps} run in order, covering every part of the request. Actions: ${actions.map(signature).join("; ")}. ` +
         `target = {name: the control's visible label, role?: ${ROLES.join("|")}, match?: contains|exact, index?: which one if several}. ` +
         `Optional per step: expect {frontmostApp} to check afterwards.`,
       parameters: {
         type: "object",
         properties: {
-          skill: { type: "string", enum: SKILLBOOK.map((k) => k.id) },
+          // No enum: Groq rejects a call outside it before we see it (R3 live: skill "new_note"). agent-core checks the
+          // name instead, and reads an action name here as that one step.
+          skill: { type: "string" },
           params: { type: "object" },
           steps: {
             type: "array",
@@ -101,8 +107,24 @@ export function planTools(catalog: readonly ActionSpec<unknown>[]): ToolSpec[] {
     },
     {
       name: EXPLORE_TOOL,
-      description: "Only when you cannot know which controls to use without looking around an app first: explore it step by step.",
+      description: "Do the user's whole task one step at a time, looking at each result: for any task that needs reading an app or the screen (messages, a web page), whose later steps depend on what appears, or whose controls you can't know in advance. goal: the whole task in the user's words.",
       parameters: { type: "object", properties: { goal: { type: "string" } }, required: ["goal"] },
+    },
+    // Phase A: memory and saved skills. Each is confirmed by the user before anything is stored.
+    {
+      name: REMEMBER_TOOL,
+      description: "Only when the user asks you to remember something about them (a preference, a fact): save it in one short sentence. They confirm it first.",
+      parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    },
+    {
+      name: FORGET_TOOL,
+      description: "When the user asks you to forget something you remembered: give a word or phrase from it.",
+      parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    },
+    {
+      name: SAVE_SKILL_TOOL,
+      description: "When the user asks to save the task you just did as a routine they can run again by name. They confirm it first.",
+      parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
     },
   ];
 }
